@@ -6,4 +6,4 @@ def load_prices(tickers, start, end):
     See START_HERE.txt for proposed input/output conventions.
     Replace this guard with tested implementation; never return fake results.
     """
-    raise NotImplementedError("A / Jacky: load_prices 尚未實作")
+    raise NotImplementedError("A / Jacky: load_prices not implemented")

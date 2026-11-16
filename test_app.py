@@ -9,5 +9,5 @@ def test_scaffold_opens_and_does_not_claim_financial_results():
     app = AppTest.from_file(str(path)).run()
     assert not app.exception
     assert app.title[0].value == 'COM3115 Robo-Advisor'
-    assert any('尚未實作' in item.value for item in app.warning)
+    assert any('not implemented' in item.value for item in app.warning)
     assert app.button[0].disabled

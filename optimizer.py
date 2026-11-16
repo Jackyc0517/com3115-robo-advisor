@@ -6,4 +6,4 @@ def optimize_portfolio(estimation_prices, risk_profile):
     See START_HERE.txt for proposed input/output conventions.
     Replace this guard with tested implementation; never return fake results.
     """
-    raise NotImplementedError("B: optimize_portfolio 尚未實作")
+    raise NotImplementedError("B: optimize_portfolio not implemented")

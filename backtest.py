@@ -6,4 +6,4 @@ def run_backtest(test_prices, weights, settings):
     See START_HERE.txt for proposed input/output conventions.
     Replace this guard with tested implementation; never return fake results.
     """
-    raise NotImplementedError("A / Jacky: run_backtest 尚未實作")
+    raise NotImplementedError("A / Jacky: run_backtest not implemented")

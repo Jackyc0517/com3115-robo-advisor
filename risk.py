@@ -6,4 +6,4 @@ def score_risk(answers):
     See START_HERE.txt for proposed input/output conventions.
     Replace this guard with tested implementation; never return fake results.
     """
-    raise NotImplementedError("B: score_risk 尚未實作")
+    raise NotImplementedError("B: score_risk not implemented")
