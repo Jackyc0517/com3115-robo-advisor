@@ -10,8 +10,7 @@ from matplotlib.figure import Figure
 from backtest import run_backtest
 from config import (TICKERS, START, END_EXCLUSIVE, ESTIMATION_END,
                     VALIDATION_END, TEST_START, TEST_END)
-from data import load_prices
-from eda import save_eda
+from data import load_prices, save_eda
 
 
 def run_project(output_dir):

@@ -32,6 +32,13 @@ Part A was subsequently implemented as described below; the optimizer is still p
   execution costs need human review. Team approval and independent review remain pending.
 - The student must review, understand, adapt and disclose accepted code assistance.
 
+## File consolidation
+- At the user's request, merged EDA into data.py and all five Part A test
+  modules into test_part_a.py. Removed the superseded modules after testing.
+- Preserved load_prices and run_backtest interfaces and retained the standalone
+  runner until frontend integration. Full suite still passes all 116 cases.
+- Re-ran the real-data pipeline successfully after consolidation.
+
 ## Continue this record
 For each subsequent use, record tool/model, purpose, affected files, accepted or
 rejected output, human changes and actual tests. Use the lecturer's required

@@ -31,6 +31,12 @@ Portfolio and benchmark match intentionally, not evidence of optimisation.
 Values are rounded from actual CSV output. Later downloads may differ due to
 provider revisions and adjusted-price factors. Do not treat these as a forecast.
 
+Consolidation verification: all 116 tests pass after moving EDA into data.py
+and consolidating 113 Part A cases into test_part_a.py. The other three cases
+cover UI startup and pending B functions. Re-ran the live pipeline with 2766
+price dates; reports saved locally under outputs/consolidated_verified_run.
+The original run above is retained as a historical receipt.
+
 Remaining: human review; confirm group assumptions and rubric; connect B's MPT
 and risk profile with C's interface. app.py intentionally remains the old startup
 scaffold; use the runner for Part A, not the disabled UI button.

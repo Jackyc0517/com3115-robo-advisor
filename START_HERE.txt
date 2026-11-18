@@ -13,7 +13,8 @@ Launch: python -m streamlit run app.py
 Stop server: Ctrl+C
 
 Ownership:
-A: data.py, eda.py, backtest.py, run_part_a.py.
+A: data.py (including EDA), backtest.py, test_part_a.py.
+Temporary standalone runner: run_part_a.py, until UI integration is complete.
 B: risk.py, optimizer.py.
 C: app.py and integration.
 Shared: config.py, dependencies, tests, regulatory research, report and demo.

@@ -25,7 +25,7 @@ Reports and market data are ignored by Git.
   Downloads are sorted by date. Local trading dates are preserved when removing
   timezone information. Currency is assumed USD, not independently verified.
   Missing *cells* are detected; missing entire sessions need an exchange calendar.
-- `eda.py`: `summarize_prices(prices)` returns daily returns, descriptive statistics,
+- EDA is also in `data.py`: `summarize_prices(prices)` returns daily returns, descriptive statistics,
   Pearson correlations and extreme-return flags. `save_eda(prices, output_dir)`
   exports five CSVs, four charts and metadata. Only pass the intended estimation
   window. A 10% absolute daily return is an investigation flag, not a deletion rule.
@@ -34,7 +34,11 @@ Reports and market data are ignored by Git.
 - `run_part_a.py`: downloadable real-data pipeline demonstration. It uses fixed
   equal weights for both portfolio and benchmark, so curves should overlap.
   It DOES NOT implement or evaluate MPT, select an allocation, or prove outperformance.
-- Tests use clearly identified synthetic fixtures offline; those are not market results.
+- `test_part_a.py` contains all Part A tests, using clearly identified synthetic
+  fixtures offline, not market results.
+- `run_part_a.py` is a temporary standalone runner; remove only after C integrates
+  the workflow and its pipeline test is updated. Final Part A layout: data.py,
+  backtest.py and test_part_a.py.
 
 ## Proposed periods
 
