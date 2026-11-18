@@ -17,7 +17,20 @@ Tool: Hermes Agent; session model reported as gpt-6.1-sol (OpenAI Codex provider
 The assistant will run scaffold tests before publishing this revision; retain
 actual terminal results. Team members have not yet independently reviewed or
 validated the implementation or financial methods. Do not declare otherwise.
-No market download, actual optimizer or portfolio backtest is implemented here.
+The original scaffold had no market download, optimizer or backtest.
+Part A was subsequently implemented as described below; the optimizer is still pending.
+
+## Part A implementation
+- User requested direct implementation after guided local exercises. NAS was
+  unavailable; user authorized a local scratch clone and separate feature branch.
+- AI authored data validation/download, estimation-only EDA, close-to-close
+  backtesting, offline tests, a real-data demonstration runner and documentation.
+- Normal and malformed data, costs, timing, weights, metrics and period separation
+  were exercised with synthetic fixtures. A real Yahoo Finance download and
+  equal-weight pipeline run succeeded. This does not establish MPT performance.
+- Assets, split dates, USD currency assumption, annualization and hypothetical
+  execution costs need human review. Team approval and independent review remain pending.
+- The student must review, understand, adapt and disclose accepted code assistance.
 
 ## Continue this record
 For each subsequent use, record tool/model, purpose, affected files, accepted or

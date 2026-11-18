@@ -4,10 +4,8 @@ import pytest
 
 
 @pytest.mark.parametrize('module,function,args', [
-    ('data', 'load_prices', (['VTI'], '2015-01-01', '2026-01-01')),
     ('risk', 'score_risk', ({},)),
     ('optimizer', 'optimize_portfolio', (None, {})),
-    ('backtest', 'run_backtest', (None, None, {})),
 ])
 def test_pending_module_cannot_return_fake_results(module, function, args):
     from importlib.util import find_spec
