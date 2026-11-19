@@ -1,7 +1,8 @@
 COM3115 shared project
 
 STATUS: Part A data, EDA and backtesting implemented.
-See PART_A.md for APIs, execution assumptions and the real-data demo command.
+Part A demo: python run_part_a.py --output outputs/my_run
+Execution assumptions are documented in backtest.py and exported run metadata.
 Risk scoring, MPT and their UI integration are not implemented.
 
 Python: use 3.11 or 3.12 (team must verify their machines).
