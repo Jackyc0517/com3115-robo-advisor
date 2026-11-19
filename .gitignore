@@ -11,3 +11,5 @@ __pycache__/
 ._*
 data/*
 !data/README.md
+outputs/
+.mplconfig/

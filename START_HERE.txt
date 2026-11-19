@@ -1,7 +1,9 @@
-COM3115 minimal shared scaffold
+COM3115 shared project
 
-STATUS: startup UI and explicit unimplemented function contracts only.
-No market data, MPT, questionnaire scoring or backtesting is implemented.
+STATUS: Part A data, EDA and backtesting implemented.
+Part A demo: python run_part_a.py --output outputs/my_run
+Execution assumptions are documented in backtest.py and exported run metadata.
+Risk scoring, MPT and their UI integration are not implemented.
 
 Python: use 3.11 or 3.12 (team must verify their machines).
 Create environment: python3 -m venv .venv
@@ -12,7 +14,8 @@ Launch: python -m streamlit run app.py
 Stop server: Ctrl+C
 
 Ownership:
-A (Jacky): data.py, backtest.py; add EDA once data is validated.
+A: data.py (including EDA), backtest.py, test_part_a.py.
+Temporary standalone runner: run_part_a.py, until UI integration is complete.
 B: risk.py, optimizer.py.
 C: app.py and integration.
 Shared: config.py, dependencies, tests, regulatory research, report and demo.
@@ -48,6 +51,6 @@ without coordination. No branch protection is configured.
 Pending:
 Confirm the proposed assets/date splits, lecturer ML requirement and whether
 updateable daily data satisfies the real-time-data wording. Confirm AI declaration
-format. No financial findings or performance claims exist at this stage.
+format. The equal-weight pipeline demonstration is not MPT or evidence of outperformance.
 
 No instructor PDFs, old coursework, secrets or market datasets are included.
