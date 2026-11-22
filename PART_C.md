@@ -1,6 +1,6 @@
 # Dashboard integration
 
-This COM3115 prototype helps a learner investigate how their risk tolerance changes a four-ETF portfolio. The learner answers eight questions, inspects the resulting allocation and compares its historical performance with an equally weighted portfolio.
+The dashboard opens with a labelled Balanced example, calculated from the four ETFs in the team study. Learners can explore the allocation, backtest and market data immediately. An optional dialog applies a personal risk profile to the same dashboard.
 
 ## System architecture
 
@@ -8,6 +8,7 @@ This COM3115 prototype helps a learner investigate how their risk tolerance chan
 flowchart TD
     User[Learner] --> UI[Streamlit dashboard]
     UI --> Questions[Questionnaire and risk scoring]
+    Balanced[Balanced example policy] --> MPT
     Yahoo[Yahoo Finance daily closes] --> Data[yfinance download and Part A validation]
     Data --> Estimate[Estimation prices through 2022]
     Estimate --> EDA[Summary statistics and correlations]
@@ -23,13 +24,18 @@ flowchart TD
 
 ## Running the demonstration
 
-Install the pinned dependencies in a Python 3.11 or 3.12 environment and launch `python -m streamlit run app.py`. The dashboard requests prices only after a user action. The offline test suite runs with `python -m pytest -q`.
+Install the pinned dependencies in a Python 3.11 or 3.12 environment and launch `python -m streamlit run app.py` from the repository root. Historical prices load on first visit and are cached for one hour. Recent prices are requested separately. The offline test suite runs with `python -m pytest -q`.
 
-1. Open **Market data** and choose **Load historical prices**. Show the source, retrieval time, adjusted closes and the estimation-period statistics and correlations.
-2. In **Portfolio study**, answer all eight questions and select **Calculate allocation**. Explain how the risk score maps to a risk band and how the risk-aversion coefficient affects the Markowitz objective.
-3. Show the allocations next to the model estimates. Scroll to the held-out backtest and compare both curves, total return and maximum drawdown. Both strategies use the same trading dates, initial capital and fees.
-4. Change an answer. The previous results clear. Calculate again to see the effect of the revised profile.
-5. In **Market data**, select **Check recent closes** to show the latest trading date returned by the provider. The recent view uses completed daily sessions and a one-hour cache.
+1. In **Overview**, compare the Balanced example with the equal-weight benchmark and inspect the four ETF weights. Open the assumptions and model estimates for details.
+2. Choose **Create my portfolio**, answer the eight questions and select **Apply profile**. The dialog closes and the dashboard displays the calculated personal profile.
+3. Choose **Edit my profile** to compare another profile. Cancel, Esc and the close button discard the current draft. The previously applied portfolio remains visible until a new calculation succeeds.
+4. In **Market data**, inspect the source timestamp, adjusted closes and estimation-period correlations. **Check recent closes** retrieves completed trading dates separately from the backtest.
+
+## Visual design
+
+The design uses a new hash-design 0.2.0 dashboard draw from the seed `com3115-part-c-portfolio-desk-v1`. The Wall display direction sets a 3:2 chart-to-holdings layout on wide screens, a single column on small screens, a blue-grey palette and an ink-on-blue title. Rock Salt, Josefin Sans and Courier Prime are served locally with licences in `static/fonts/`.
+
+To inspect the design brief with the hash-design CLI, run `hash-design brief b91a6b6682bfa7d75f13f5ef48a469dde3527e018f5485add465a7b79b1d02f8 --scenario dashboard --reduced-motion`.
 
 ## Study periods and interpretation
 

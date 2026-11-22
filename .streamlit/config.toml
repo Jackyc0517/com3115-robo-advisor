@@ -1,0 +1,10 @@
+[server]
+enableStaticServing = true
+
+[theme]
+base = "light"
+primaryColor = "#315eac"
+backgroundColor = "#dce3ef"
+secondaryBackgroundColor = "#cad5e6"
+textColor = "#2f3848"
+chartCategoricalColors = ["#315eac", "#487961", "#895738", "#674f80"]

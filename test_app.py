@@ -1,4 +1,4 @@
-"""Offline UI contracts using synthetic prices and the real scoring and portfolio modules."""
+"""Exercise the portfolio dashboard offline with real risk and backtest calculations."""
 from pathlib import Path
 
 import numpy as np
@@ -9,16 +9,17 @@ from streamlit.testing.v1 import AppTest
 
 import data
 import optimizer
-from config import END_EXCLUSIVE, ESTIMATION_END, START, TEST_START
+from config import END_EXCLUSIVE, ESTIMATION_END, START, TEST_END, TEST_START, TICKERS
 from risk import QUESTIONNAIRE
 
 
 @pytest.fixture
-def dashboard(monkeypatch):
+def market(monkeypatch):
+    """Deterministic daily prices for both the historical study and recent-data view."""
     st.cache_data.clear()
     downloads = []
 
-    def fake_load(tickers, start, end):
+    def load_sample(tickers, start, end):
         downloads.append((start, end))
         dates = pd.bdate_range(start, end, inclusive="left")
         rng = np.random.default_rng(3115)
@@ -27,83 +28,147 @@ def dashboard(monkeypatch):
         prices.attrs.update(provider="Synthetic UI fixture", retrieved_at="2026-01-02T00:00:00Z")
         return prices
 
-    monkeypatch.setattr(data, "load_prices", fake_load)
-    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=30).run()
-    assert not app.exception
-    yield app, downloads
+    monkeypatch.setattr(data, "load_prices", load_sample)
+    yield downloads
     st.cache_data.clear()
 
 
-def button(app, label):
-    return next(widget for widget in app.button if widget.label == label)
-
-
-def answer(app, value):
-    for q in QUESTIONNAIRE:
-        app.selectbox(key=q["id"]).select(value)
-    button(app, "Calculate allocation").click().run()
-
-
-def test_questions_required_before_fetch(dashboard):
-    app, downloads = dashboard
-    button(app, "Calculate allocation").click().run()
-    assert len(app.selectbox) == len(QUESTIONNAIRE)
-    assert QUESTIONNAIRE[0]["text"] in app.warning[0].value
-    assert not app.metric and not downloads and not app.exception
-
-
-def test_allocation_and_held_out_results_update_without_refetch(dashboard):
-    app, downloads = dashboard
-    answer(app, "b")
+def open_app():
+    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=30).run()
     assert not app.exception
-    profile, result, backtest = app.session_state["result"]
-    assert profile["score"] == 16
-    assert pd.Timestamp(result["metadata"]["estimation_end"]) <= pd.Timestamp(ESTIMATION_END)
-    assert backtest["equity_curve"].index.min() >= pd.Timestamp(TEST_START)
-    assert {m.label for m in app.metric} == {"Risk score", "Estimated annual return", "Estimated annual volatility"}
-    assert any("Equal-weight benchmark" in table.value.columns for table in app.dataframe)
-    app.selectbox(key="horizon").select("d").run()
-    assert "result" not in app.session_state and not app.metric
-    answer(app, "d")
-    assert not app.exception and app.session_state["result"][0]["band"] == "aggressive"
-    assert downloads == [(START, END_EXCLUSIVE)]
+    return app
 
 
-def test_download_error_allows_retry(dashboard, monkeypatch):
-    app, _ = dashboard
-    real_loader = data.load_prices
-
-    def offline(*args):
-        raise RuntimeError("provider offline")
-
-    monkeypatch.setattr(data, "load_prices", offline)
-    answer(app, "c")
-    assert not app.exception and "provider offline" in app.error[0].value
-    assert "result" not in app.session_state
-    monkeypatch.setattr(data, "load_prices", real_loader)
-    button(app, "Calculate allocation").click().run()
-    assert not app.exception and app.metric
+def open_profile(app):
+    app.button(key="open_profile").click().run()
+    assert not app.exception and len(app.get("dialog")) == 1
+    return app.get("dialog")[0]
 
 
-def test_failed_recalculation_clears_previous_results(dashboard, monkeypatch):
-    app, _ = dashboard
-    answer(app, "b")
-    assert app.metric
+def fill_answers(app, value):
+    for question in QUESTIONNAIRE:
+        app.selectbox(key=question["id"]).select(value)
+
+
+def settle_dialog_close(app):
+    # Streamlit 1.51's AppTest retains the closed dialog in its event tree.
+    # Start the follow-up run without resending widgets the server has removed.
+    assert not app.exception and not app.session_state["profile_open"]
+    app._run()
+    assert not app.exception and not app.get("dialog")
+
+
+def test_home_runs_balanced_example_without_asking_for_answers(market):
+    app = open_app()
+    assert not app.get("dialog")
+    assert {q["id"] for q in QUESTIONNAIRE}.isdisjoint(box.key for box in app.selectbox)
+    overview = app.tabs[0]
+    content = " ".join(node.proto.body for node in overview.get("html"))
+    assert "Example portfolio" in content and "Balanced" in content
+    assert all(ticker in content for ticker in TICKERS)
+    assert overview.get("arrow_vega_lite_chart")
+    assert any({"Portfolio", "Equal weight"} <= set(table.value.columns)
+               for table in overview.dataframe)
+    profile, allocation, backtest = app.session_state["result"]
+    assert profile["band"] == "balanced" and "score" not in profile
+    assert list(allocation["weights"].index) == list(TICKERS)
+    assert np.isclose(allocation["weights"].sum(), 1)
+    assert pd.Timestamp(allocation["metadata"]["estimation_end"]) <= pd.Timestamp(ESTIMATION_END)
+    dates = backtest["equity_curve"].index
+    assert pd.Timestamp(TEST_START) <= dates.min() < dates.max() <= pd.Timestamp(TEST_END)
+    pd.testing.assert_index_equal(dates, backtest["benchmark_equity_curve"].index)
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_cancel_discards_draft_and_keeps_example(market):
+    app = open_app()
+    dialog = open_profile(app)
+    assert {b.key for b in dialog.selectbox} == {q["id"] for q in QUESTIONNAIRE}
+    assert all(box.value is None for box in dialog.selectbox)
+    fill_answers(app, "a")
+    app.button(key="cancel_profile").click().run()
+    settle_dialog_close(app)
+    assert app.session_state["result"][0]["band"] == "balanced"
+    assert all(box.value is None for box in open_profile(app).selectbox)
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_successful_apply_closes_dialog_and_restores_only_applied_answers(market):
+    app = open_app()
+    open_profile(app)
+    fill_answers(app, "d")
+    app.button(key="apply_profile").click().run()
+    settle_dialog_close(app)
+    profile, allocation, _ = app.session_state["result"]
+    assert (profile["band"], profile["score"]) == ("aggressive", 32)
+    assert any("Your portfolio" in node.proto.body and "Aggressive" in node.proto.body
+               for node in app.tabs[0].get("html"))
+    applied_weights = allocation["weights"].copy()
+    assert all(box.value == "d" for box in open_profile(app).selectbox)
+    app.selectbox(key="horizon").select("a")
+    app.button(key="cancel_profile").click().run()
+    settle_dialog_close(app)
+    assert app.session_state["result"][0] == profile
+    pd.testing.assert_series_equal(app.session_state["result"][1]["weights"], applied_weights)
+    assert app.session_state["applied_answers"]["horizon"] == "d"
+    assert all(box.value == "d" for box in open_profile(app).selectbox)
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_incomplete_submission_remains_in_dialog(market):
+    app = open_app()
+    open_profile(app)
+    app.selectbox(key="horizon").select("a")
+    app.button(key="apply_profile").click().run()
+    assert not app.exception and app.get("dialog")
+    assert app.warning or app.error
+    assert app.session_state["result"][0]["band"] == "balanced"
+
+
+def test_solver_failure_preserves_the_applied_portfolio(market, monkeypatch):
+    app = open_app()
+    open_profile(app)
+    fill_answers(app, "b")
+    app.button(key="apply_profile").click().run()
+    settle_dialog_close(app)
+    profile, allocation, backtest = app.session_state["result"]
 
     def fail(*args):
         raise optimizer.OptimizationError("solver unavailable")
 
     monkeypatch.setattr(optimizer, "optimize_portfolio", fail)
-    button(app, "Calculate allocation").click().run()
-    assert "solver unavailable" in app.error[0].value
-    assert not app.exception and not app.metric and "result" not in app.session_state
+    open_profile(app)
+    fill_answers(app, "d")
+    app.button(key="apply_profile").click().run()
+    assert not app.exception and any("solver unavailable" in msg.value for msg in app.error)
+    saved_profile, saved_allocation, saved_backtest = app.session_state["result"]
+    assert saved_profile == profile
+    pd.testing.assert_series_equal(saved_allocation["weights"], allocation["weights"])
+    pd.testing.assert_series_equal(saved_backtest["equity_curve"], backtest["equity_curve"])
+    assert set(app.session_state["applied_answers"].values()) == {"b"}
 
 
-def test_market_data_independent_of_questionnaire(dashboard):
-    app, downloads = dashboard
-    button(app, "Load historical prices").click().run()
-    button(app, "Check recent closes").click().run()
-    assert not app.exception and not app.metric
-    assert downloads[0] == (START, END_EXCLUSIVE) and downloads[1] != downloads[0]
-    assert any("Mean return (%)" in table.value.columns for table in app.dataframe)
-    assert len(app.session_state["recent"]) < len(app.session_state["historical"])
+def test_failed_initial_download_can_be_retried(market, monkeypatch):
+    loader = data.load_prices
+
+    def offline(*args):
+        raise RuntimeError("provider offline")
+
+    monkeypatch.setattr(data, "load_prices", offline)
+    app = open_app()
+    assert any("provider offline" in msg.value for msg in app.error)
+    assert "result" not in app.session_state
+    monkeypatch.setattr(data, "load_prices", loader)
+    app.button(key="retry_market").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state["result"][0]["band"] == "balanced"
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_recent_close_query_keeps_the_historical_study(market):
+    app = open_app()
+    study_curve = app.session_state["result"][2]["equity_curve"].copy()
+    app.button(key="recent_prices").click().run()
+    assert not app.exception and len(market) == 2
+    assert market[0] == (START, END_EXCLUSIVE) and market[1] != market[0]
+    pd.testing.assert_series_equal(app.session_state["result"][2]["equity_curve"], study_curve)
