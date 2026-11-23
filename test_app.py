@@ -172,3 +172,56 @@ def test_recent_close_query_keeps_the_historical_study(market):
     assert not app.exception and len(market) == 2
     assert market[0] == (START, END_EXCLUSIVE) and market[1] != market[0]
     pd.testing.assert_series_equal(app.session_state["result"][2]["equity_curve"], study_curve)
+
+
+def test_current_weights_use_recent_history_on_request_and_leave_backtest_intact(market):
+    app = open_app()
+    tab = next(tab for tab in app.tabs if tab.label == "Current allocation")
+    assert "current_result" not in app.session_state and market == [(START, END_EXCLUSIVE)]
+    _, allocation, backtest = app.session_state["result"]
+    historical_weights = allocation["weights"].copy()
+    historical_curve = backtest["equity_curve"].copy()
+
+    before_click = pd.Timestamp.now(tz="America/New_York").date()
+    tab.button(key="current_allocation").click().run()
+    assert not app.exception and not app.error and len(market) == 2
+    start, end = map(pd.Timestamp, market[1])
+    assert start == end - pd.DateOffset(years=3)
+    assert before_click <= end.date() <= pd.Timestamp.now(tz="America/New_York").date()
+    # The loader returns business dates strictly before its exclusive upper bound.
+    dates = pd.bdate_range(start, end, inclusive="left")
+    current = app.session_state["current_result"]
+    assert current["metadata"]["risk_band"] == "balanced"
+    assert pd.Timestamp(current["metadata"]["estimation_end"]) == dates[-1]
+    assert current["metadata"]["n_observations"] == len(dates) - 1
+    assert list(current["weights"].index) == list(TICKERS)
+    assert np.isclose(current["weights"].sum(), 1)
+    tab = next(tab for tab in app.tabs if tab.label == "Current allocation")
+    assert any(str(dates[-1].date()) in item.value for item in tab.markdown)
+    holdings = " ".join(node.proto.body for node in tab.get("html"))
+    assert all(ticker in holdings for ticker in TICKERS)
+    _, saved_allocation, saved_backtest = app.session_state["result"]
+    pd.testing.assert_series_equal(saved_allocation["weights"], historical_weights)
+    pd.testing.assert_series_equal(saved_backtest["equity_curve"], historical_curve)
+
+
+def test_current_weights_are_invalidated_only_after_new_profile_is_applied(market):
+    app = open_app()
+    app.button(key="current_allocation").click().run()
+    old_weights = app.session_state["current_result"]["weights"].copy()
+
+    open_profile(app)
+    fill_answers(app, "a")
+    app.button(key="cancel_profile").click().run()
+    settle_dialog_close(app)
+    pd.testing.assert_series_equal(app.session_state["current_result"]["weights"], old_weights)
+
+    open_profile(app)
+    fill_answers(app, "d")
+    app.button(key="apply_profile").click().run()
+    settle_dialog_close(app)
+    assert app.session_state["result"][0]["band"] == "aggressive"
+    assert "current_result" not in app.session_state
+    app.button(key="current_allocation").click().run()
+    assert not app.error and not app.exception
+    assert app.session_state["current_result"]["metadata"]["risk_band"] == "aggressive"

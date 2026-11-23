@@ -13,6 +13,7 @@ from config import CURRENCY, END_EXCLUSIVE, ESTIMATION_END, START, TEST_END, TES
 from optimizer import optimize_portfolio
 from risk import BANDS, DISCLAIMER, QUESTIONNAIRE, score_risk
 from run_part_b import SETTINGS
+from study_notes import explain_backtest, explain_eda
 
 
 EXAMPLE = next(band for band in BANDS if band["band"] == "balanced")
@@ -78,6 +79,7 @@ def edit_profile():
                 st.error(f"Could not apply this profile. {error}")
             else:
                 st.session_state.update(result=result, applied_answers=answers, profile_open=False)
+                st.session_state.pop("current_result", None)
                 st.rerun()
     if actions[1].button("Cancel", key="cancel_profile", width="stretch"):
         close_editor()
@@ -153,8 +155,9 @@ def study_view(profile, allocation, backtest):
         portfolio_chart(backtest)
     with right.container(key="holdings"):
         st.subheader("Asset allocation")
-        st.caption(f"Initial weights · {len(allocation['weights'])} ETFs")
+        st.caption(f"Initial backtest weights · {len(allocation['weights'])} ETFs")
         show_holdings(allocation)
+    st.write(explain_backtest(backtest))
     with st.expander("Backtest metrics and assumptions"):
         rows = []
         for label, field, fmt in [
@@ -186,6 +189,7 @@ def market_view(prices):
         estimation = prices.loc[:ESTIMATION_END]
         summary = data.summarize_prices(estimation)
         st.write(f"{date_range(estimation)} · Annualised daily-return statistics")
+        st.write(explain_eda(summary))
         stats = summary["descriptive_stats"][["annualized_mean", "annualized_volatility"]]
         st.dataframe(stats.mul(100).rename(columns={
             "annualized_mean": "Mean return (%)", "annualized_volatility": "Volatility (%)",
@@ -209,6 +213,35 @@ def market_view(prices):
         st.dataframe(recent.tail(5).sort_index(ascending=False).round(2), width="stretch")
 
 
+def current_view(profile):
+    st.subheader("Current allocation")
+    example = not st.session_state.get("applied_answers")
+    st.write(f"{'Example' if example else 'Personal'} profile · {profile['label']}")
+    st.caption("Estimate weights from three years of adjusted daily closes through the previous US calendar day. "
+               "The historical backtest stays fixed.")
+    if st.button("Calculate current weights", key="current_allocation"):
+        end = pd.Timestamp.now(tz="America/New_York").normalize()
+        start = end - pd.DateOffset(years=3)
+        try:
+            with st.spinner("Updating prices and estimating weights…"):
+                prices = market_prices(TICKERS, start.date().isoformat(), end.date().isoformat())
+                current = optimize_portfolio(prices, profile)
+                current["metadata"].update(provider=prices.attrs["provider"],
+                                           retrieved_at=prices.attrs["retrieved_at"])
+                st.session_state.current_result = current
+        except (ValueError, RuntimeError) as error:
+            st.session_state.pop("current_result", None)
+            st.error(f"Could not estimate the current allocation. {error}")
+    if "current_result" in st.session_state:
+        current = st.session_state.current_result
+        meta = current["metadata"]
+        st.write(f"Latest close used · {meta['estimation_end']}")
+        with st.container(key="current_holdings"):
+            show_holdings(current)
+        st.caption(f"Estimation window {meta['estimation_start']} to {meta['estimation_end']} · "
+                   f"{meta['n_observations']:,} returns · {meta['provider']} · Retrieved {meta['retrieved_at']}")
+
+
 st.set_page_config(page_title="COM3115 · Portfolio desk", layout="wide")
 stylesheet = Path(__file__).with_name("dashboard.css").read_text(encoding="utf-8")
 st.html(f"<style>{stylesheet}</style>")
@@ -220,10 +253,12 @@ ready = load_dashboard()
 action.button("Edit my profile" if st.session_state.get("applied_answers") else "Create my portfolio",
               key="open_profile", on_click=open_editor, disabled=not ready)
 if ready:
-    overview, market = st.tabs(["Overview", "Market data"])
+    overview, market, current_tab = st.tabs(["Overview", "Market data", "Current allocation"])
     with overview:
         study_view(*st.session_state.result)
     with market:
         market_view(st.session_state.historical)
+    with current_tab:
+        current_view(st.session_state.result[0])
     if st.session_state.get("profile_open", False):
         edit_profile()

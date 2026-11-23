@@ -17,6 +17,10 @@ flowchart TD
     MPT -->|ETF weights| BT[Part A backtest with equal-weight benchmark]
     Data -->|2024–2025 adjusted closes| BT
     Data -->|Recent daily closes, separate request| UI
+    Data -->|Trailing three years of daily prices| Current[Current weights for the active risk profile]
+    Questions --> Current
+    Balanced --> Current
+    Current --> UI
     EDA --> UI
     MPT -->|Weights and estimated risk and return| UI
     BT -->|Equity curves and realised metrics| UI
@@ -30,6 +34,7 @@ Install the pinned dependencies in a Python 3.11 or 3.12 environment and launch 
 2. Choose **Create my portfolio**, answer the eight questions and select **Apply profile**. The dialog closes and the dashboard displays the calculated personal profile.
 3. Choose **Edit my profile** to compare another profile. Cancel, Esc and the close button discard the current draft. The previously applied portfolio remains visible until a new calculation succeeds.
 4. In **Market data**, inspect the source timestamp, adjusted closes and estimation-period correlations. **Check recent closes** retrieves completed trading dates separately from the backtest.
+5. Open **Current allocation** and select **Calculate current weights**. Inspect the ETF weights, latest trading date used and estimation window. Changing the risk profile clears this estimate until the next calculation.
 
 ## Visual design
 
@@ -39,7 +44,7 @@ To inspect the design brief with the hash-design CLI, run `hash-design brief b91
 
 ## Study periods and interpretation
 
-The team configuration requests adjusted daily closes for VTI, VXUS, IEF and SHY from 2015 through 2025. The optimiser and exploratory statistics use dates through 2022. The team reserves 2023 for validation. The dashboard evaluates the resulting weights on 2024–2025 prices using the execution settings in `run_part_b.py`. Checking more recent prices does not refit that historical portfolio.
+The historical study requests adjusted daily closes for VTI, VXUS, IEF and SHY from 2015 through 2025. Its optimiser and exploratory statistics use dates through 2022, reserve 2023 and evaluate the weights on 2024–2025 prices using the execution settings in `run_part_b.py`. For the separate current estimate, the same optimiser uses the active risk profile and the latest three years of available daily prices, excluding the current New York calendar date. Three years is a demonstration setting. See [Study findings](STUDY_FINDINGS.md) for volatility, return and drawdown comparisons.
 
 The risk score is an educational indicator. Historical mean and volatility estimates do not establish future performance. The team's current choice is classical mean-variance optimisation. The UI does not train a regression model or construct a full efficient-frontier curve.
 
