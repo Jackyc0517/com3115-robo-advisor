@@ -1,13 +1,227 @@
-"""Offline scaffold checks: python -m pytest -q"""
+"""Exercise the portfolio dashboard offline with real risk and backtest calculations."""
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
+import data
+import optimizer
+from config import END_EXCLUSIVE, ESTIMATION_END, START, TEST_END, TEST_START, TICKERS
+from risk import QUESTIONNAIRE
 
-def test_scaffold_opens_and_does_not_claim_financial_results():
-    path = Path(__file__).with_name('app.py')
-    assert path.exists(), 'The shared app has not been implemented yet'
-    app = AppTest.from_file(str(path)).run()
+
+@pytest.fixture
+def market(monkeypatch):
+    """Deterministic daily prices for both the historical study and recent-data view."""
+    st.cache_data.clear()
+    downloads = []
+
+    def load_sample(tickers, start, end):
+        downloads.append((start, end))
+        dates = pd.bdate_range(start, end, inclusive="left")
+        rng = np.random.default_rng(3115)
+        sample = rng.normal(0.0002, 0.009, (len(dates), len(tickers)))
+        prices = pd.DataFrame(100 * (1 + sample).cumprod(axis=0), index=dates, columns=tickers)
+        prices.attrs.update(provider="Synthetic UI fixture", retrieved_at="2026-01-02T00:00:00Z")
+        return prices
+
+    monkeypatch.setattr(data, "load_prices", load_sample)
+    yield downloads
+    st.cache_data.clear()
+
+
+def open_app():
+    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=30).run()
     assert not app.exception
-    assert app.title[0].value == 'COM3115 Robo-Advisor'
-    assert any('not implemented' in item.value for item in app.warning)
-    assert app.button[0].disabled
+    return app
+
+
+def open_profile(app):
+    app.button(key="open_profile").click().run()
+    assert not app.exception and len(app.get("dialog")) == 1
+    return app.get("dialog")[0]
+
+
+def fill_answers(app, value):
+    for question in QUESTIONNAIRE:
+        app.selectbox(key=question["id"]).select(value)
+
+
+def settle_dialog_close(app):
+    # Streamlit 1.51's AppTest retains the closed dialog in its event tree.
+    # Start the follow-up run without resending widgets the server has removed.
+    assert not app.exception and not app.session_state["profile_open"]
+    app._run()
+    assert not app.exception and not app.get("dialog")
+
+
+def test_home_runs_balanced_example_without_asking_for_answers(market):
+    app = open_app()
+    assert not app.get("dialog")
+    assert {q["id"] for q in QUESTIONNAIRE}.isdisjoint(box.key for box in app.selectbox)
+    overview = app.tabs[0]
+    content = " ".join(node.proto.body for node in overview.get("html"))
+    assert "Example portfolio" in content and "Balanced" in content
+    assert all(ticker in content for ticker in TICKERS)
+    assert overview.get("arrow_vega_lite_chart")
+    assert any({"Portfolio", "Equal weight"} <= set(table.value.columns)
+               for table in overview.dataframe)
+    profile, allocation, backtest = app.session_state["result"]
+    assert profile["band"] == "balanced" and "score" not in profile
+    assert list(allocation["weights"].index) == list(TICKERS)
+    assert np.isclose(allocation["weights"].sum(), 1)
+    assert pd.Timestamp(allocation["metadata"]["estimation_end"]) <= pd.Timestamp(ESTIMATION_END)
+    dates = backtest["equity_curve"].index
+    assert pd.Timestamp(TEST_START) <= dates.min() < dates.max() <= pd.Timestamp(TEST_END)
+    pd.testing.assert_index_equal(dates, backtest["benchmark_equity_curve"].index)
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_cancel_discards_draft_and_keeps_example(market):
+    app = open_app()
+    dialog = open_profile(app)
+    assert {b.key for b in dialog.selectbox} == {q["id"] for q in QUESTIONNAIRE}
+    assert all(box.value is None for box in dialog.selectbox)
+    fill_answers(app, "a")
+    app.button(key="cancel_profile").click().run()
+    settle_dialog_close(app)
+    assert app.session_state["result"][0]["band"] == "balanced"
+    assert all(box.value is None for box in open_profile(app).selectbox)
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_successful_apply_closes_dialog_and_restores_only_applied_answers(market):
+    app = open_app()
+    open_profile(app)
+    fill_answers(app, "d")
+    app.button(key="apply_profile").click().run()
+    settle_dialog_close(app)
+    profile, allocation, _ = app.session_state["result"]
+    assert (profile["band"], profile["score"]) == ("aggressive", 32)
+    assert any("Your portfolio" in node.proto.body and "Aggressive" in node.proto.body
+               for node in app.tabs[0].get("html"))
+    applied_weights = allocation["weights"].copy()
+    assert all(box.value == "d" for box in open_profile(app).selectbox)
+    app.selectbox(key="horizon").select("a")
+    app.button(key="cancel_profile").click().run()
+    settle_dialog_close(app)
+    assert app.session_state["result"][0] == profile
+    pd.testing.assert_series_equal(app.session_state["result"][1]["weights"], applied_weights)
+    assert app.session_state["applied_answers"]["horizon"] == "d"
+    assert all(box.value == "d" for box in open_profile(app).selectbox)
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_incomplete_submission_remains_in_dialog(market):
+    app = open_app()
+    open_profile(app)
+    app.selectbox(key="horizon").select("a")
+    app.button(key="apply_profile").click().run()
+    assert not app.exception and app.get("dialog")
+    assert app.warning or app.error
+    assert app.session_state["result"][0]["band"] == "balanced"
+
+
+def test_solver_failure_preserves_the_applied_portfolio(market, monkeypatch):
+    app = open_app()
+    open_profile(app)
+    fill_answers(app, "b")
+    app.button(key="apply_profile").click().run()
+    settle_dialog_close(app)
+    profile, allocation, backtest = app.session_state["result"]
+
+    def fail(*args):
+        raise optimizer.OptimizationError("solver unavailable")
+
+    monkeypatch.setattr(optimizer, "optimize_portfolio", fail)
+    open_profile(app)
+    fill_answers(app, "d")
+    app.button(key="apply_profile").click().run()
+    assert not app.exception and any("solver unavailable" in msg.value for msg in app.error)
+    saved_profile, saved_allocation, saved_backtest = app.session_state["result"]
+    assert saved_profile == profile
+    pd.testing.assert_series_equal(saved_allocation["weights"], allocation["weights"])
+    pd.testing.assert_series_equal(saved_backtest["equity_curve"], backtest["equity_curve"])
+    assert set(app.session_state["applied_answers"].values()) == {"b"}
+
+
+def test_failed_initial_download_can_be_retried(market, monkeypatch):
+    loader = data.load_prices
+
+    def offline(*args):
+        raise RuntimeError("provider offline")
+
+    monkeypatch.setattr(data, "load_prices", offline)
+    app = open_app()
+    assert any("provider offline" in msg.value for msg in app.error)
+    assert "result" not in app.session_state
+    monkeypatch.setattr(data, "load_prices", loader)
+    app.button(key="retry_market").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state["result"][0]["band"] == "balanced"
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_recent_close_query_keeps_the_historical_study(market):
+    app = open_app()
+    study_curve = app.session_state["result"][2]["equity_curve"].copy()
+    app.button(key="recent_prices").click().run()
+    assert not app.exception and len(market) == 2
+    assert market[0] == (START, END_EXCLUSIVE) and market[1] != market[0]
+    pd.testing.assert_series_equal(app.session_state["result"][2]["equity_curve"], study_curve)
+
+
+def test_current_weights_use_recent_history_on_request_and_leave_backtest_intact(market):
+    app = open_app()
+    tab = next(tab for tab in app.tabs if tab.label == "Current allocation")
+    assert "current_result" not in app.session_state and market == [(START, END_EXCLUSIVE)]
+    _, allocation, backtest = app.session_state["result"]
+    historical_weights = allocation["weights"].copy()
+    historical_curve = backtest["equity_curve"].copy()
+
+    before_click = pd.Timestamp.now(tz="America/New_York").date()
+    tab.button(key="current_allocation").click().run()
+    assert not app.exception and not app.error and len(market) == 2
+    start, end = map(pd.Timestamp, market[1])
+    assert start == end - pd.DateOffset(years=3)
+    assert before_click <= end.date() <= pd.Timestamp.now(tz="America/New_York").date()
+    # The loader returns business dates strictly before its exclusive upper bound.
+    dates = pd.bdate_range(start, end, inclusive="left")
+    current = app.session_state["current_result"]
+    assert current["metadata"]["risk_band"] == "balanced"
+    assert pd.Timestamp(current["metadata"]["estimation_end"]) == dates[-1]
+    assert current["metadata"]["n_observations"] == len(dates) - 1
+    assert list(current["weights"].index) == list(TICKERS)
+    assert np.isclose(current["weights"].sum(), 1)
+    tab = next(tab for tab in app.tabs if tab.label == "Current allocation")
+    assert any(str(dates[-1].date()) in item.value for item in tab.markdown)
+    holdings = " ".join(node.proto.body for node in tab.get("html"))
+    assert all(ticker in holdings for ticker in TICKERS)
+    _, saved_allocation, saved_backtest = app.session_state["result"]
+    pd.testing.assert_series_equal(saved_allocation["weights"], historical_weights)
+    pd.testing.assert_series_equal(saved_backtest["equity_curve"], historical_curve)
+
+
+def test_current_weights_are_invalidated_only_after_new_profile_is_applied(market):
+    app = open_app()
+    app.button(key="current_allocation").click().run()
+    old_weights = app.session_state["current_result"]["weights"].copy()
+
+    open_profile(app)
+    fill_answers(app, "a")
+    app.button(key="cancel_profile").click().run()
+    settle_dialog_close(app)
+    pd.testing.assert_series_equal(app.session_state["current_result"]["weights"], old_weights)
+
+    open_profile(app)
+    fill_answers(app, "d")
+    app.button(key="apply_profile").click().run()
+    settle_dialog_close(app)
+    assert app.session_state["result"][0]["band"] == "aggressive"
+    assert "current_result" not in app.session_state
+    app.button(key="current_allocation").click().run()
+    assert not app.error and not app.exception
+    assert app.session_state["current_result"]["metadata"]["risk_band"] == "aggressive"

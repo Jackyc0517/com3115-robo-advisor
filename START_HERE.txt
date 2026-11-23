@@ -1,9 +1,10 @@
 COM3115 shared project
 
-STATUS: Part A data, EDA and backtesting implemented.
+STATUS: The Streamlit dashboard connects Part A market data and backtesting
+with Part B questionnaire scoring and portfolio optimisation.
 Part A demo: python run_part_a.py --output outputs/my_run
 Execution assumptions are documented in backtest.py and exported run metadata.
-Risk scoring, MPT and their UI integration are not implemented.
+For the UI architecture, demo and study periods, see PART_C.md.
 
 Python: use 3.11 or 3.12 (team must verify their machines).
 Create environment: python3 -m venv .venv
@@ -25,8 +26,8 @@ Contracts (agreed proposal, not lecturer-mandated):
   one unique ticker column per asset, finite positive values, no untreated gaps.
 - load_prices(tickers, start, end): end exclusive. Document provider, download
   timestamp, adjustments, timezone, currency and missing-value policy.
-- score_risk(answers): dictionary of questionnaire answer IDs -> risk record;
-  B/C must agree actual questions, scoring and schema before implementation.
+- score_risk(answers): map IDs from risk.QUESTIONNAIRE to option values.
+  The returned risk record sets the optimiser policy.
 - optimize_portfolio(estimation_prices, risk_profile): dictionary with weights
   (ticker-indexed Series), expected_return_annual, volatility_annual and metadata.
   Use past estimation data only; infeasible solutions are explicit errors.

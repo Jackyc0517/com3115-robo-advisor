@@ -1,0 +1,81 @@
+@font-face {
+  font-family: "Rock Salt"; src: url("app/static/fonts/rock-salt.woff2") format("woff2");
+  font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: "Josefin Sans"; src: url("app/static/fonts/josefin-sans.woff2") format("woff2");
+  font-weight: 100 700; font-display: swap;
+}
+@font-face {
+  font-family: "Courier Prime"; src: url("app/static/fonts/courier-prime.woff2") format("woff2");
+  font-weight: 400; font-display: swap;
+}
+:root {
+  --paper: #dce3ef; --panel: #cad5e6; --ink: #2f3848; --muted: #505d6d;
+  --rule: #a2adbe; --blue: #447ad6; --green: #1a9356;
+  --body: "Josefin Sans", "Century Gothic", sans-serif;
+  --figures: "Courier Prime", "Courier New", monospace;
+}
+[data-testid="stAppViewContainer"] {
+  background-color: var(--paper);
+  background-image: radial-gradient(rgba(50,72,102,.055) .6px, transparent .75px);
+  background-size: 4px 4px;
+}
+[data-testid="stMainBlockContainer"] {
+  max-width: 1200px; padding: 3.5rem clamp(1.1rem, 5vw, 4.3rem) 3rem;
+}
+[data-testid="stHeader"] { background: transparent; pointer-events: none; }
+[data-testid="stToolbar"] {pointer-events: none;}
+[data-testid="stToolbar"] button, [data-testid="stToolbar"] a {pointer-events:auto;}
+[data-testid="stAppViewContainer"], [role="dialog"] {color: var(--ink);}
+[data-testid="stAppViewContainer"] p, [role="dialog"] p, .stButton button,
+[data-baseweb="tab"], h1,h2,h3 {font-family: var(--body);}
+.st-key-masthead {border-bottom: 1px solid var(--rule); padding-bottom: .64rem;}
+.wordmark {display:flex; align-items:center; gap:.65rem; font: 500 1.1rem var(--body); min-height: 40px;}
+.wordmark strong {font: bold 1.18rem var(--figures); letter-spacing: -.08em;}
+.brand-icon {background:var(--ink); color:var(--paper); display:grid; place-items:center;
+  width:32px; height:32px; border-radius:8px; font: 24px/1 Arial,sans-serif;}
+.brand-rule {height:17px; width:1px; background:var(--rule);}
+.st-key-open_profile {margin-left:auto; text-align:right;}
+.st-key-open_profile button, .st-key-apply_profile button {
+  min-height:44px; color:#111b2a; background:#83a9ec; border:1px solid #5078b2;
+  font-weight:650; border-radius:10px;
+}
+.st-key-open_profile button:hover,.st-key-apply_profile button:hover {background:#9dbbf0;color:#101a2a;}
+.st-key-open_profile button:focus-visible,button:focus-visible {outline:3px solid var(--ink);outline-offset:2px;}
+[data-baseweb="tab-list"] {gap:1.8rem;}
+[data-baseweb="tab"] {min-height:44px;}
+[data-baseweb="tab"][aria-selected="true"] {font-weight:700;}
+.study-title {margin:.9rem 0 .6rem;}
+.study-title h1 {width:fit-content; max-width:100%; margin:0 0 .9rem; padding:.25em .42em .32em;
+  background:var(--blue); color:#101b2a; transform:rotate(-1deg);
+  font:400 clamp(1.7rem,4.3vw,3.5rem)/1.5 "Rock Salt","Bradley Hand ITC",cursive;
+  letter-spacing:-.07em;}
+.study-title p {margin:0; font-size:1.08rem;}
+.arrow {padding:0 .6rem; color:var(--muted);}
+[data-testid="stMetric"] {border-top:2px solid var(--ink); padding-top:.5rem;}
+[data-testid="stMetricValue"] {font-family:var(--figures);letter-spacing:-.095em;}
+[data-testid="stMetricLabel"] p {font-size:.9rem; color:var(--muted);}
+.st-key-performance,.st-key-holdings {
+  background:rgba(241,245,251,.88); border:1px solid var(--rule); border-radius:16px;
+  padding:clamp(.95rem, 2.15vw, 1.55rem); height:100%;
+}
+.st-key-holdings {background:var(--panel);}
+[data-testid="stHeadingWithActionElements"] h3 {font:600 1.48rem/1.15 var(--body);letter-spacing:-.045em;padding:0;}
+[data-testid="stCaptionContainer"] p {color:var(--muted);line-height:1.45;}
+.holdings {display:grid;gap:.94rem;}
+.holding-line {display:flex;align-items:baseline;justify-content:space-between;font:1.14rem var(--figures);}
+.holding-line b {font:650 1.1rem var(--body);}
+.holding small {font:.84rem var(--body);color:var(--muted);}
+.track {height:5px;background:#aebcd1;margin-top:.35rem;border-radius:2px;}
+.track i {display:block;background:#416fae;height:100%;border-radius:inherit;}
+[data-testid="stExpander"] {border-color:var(--rule);background:rgba(235,240,248,.8);}
+[role="dialog"] {border-radius:16px;border:1px solid var(--rule);}
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] {padding:3.5rem 1rem 2rem;}
+  .st-key-masthead [data-testid="stHorizontalBlock"] {flex-wrap:nowrap;gap:.4rem;}
+  .st-key-masthead [data-testid="stColumn"] {min-width:0!important;width:auto!important;flex:1 1 auto!important;}
+  .wordmark {gap:.35rem; font-size:.9rem;}
+  .st-key-open_profile button {padding:.25rem .6rem;}
+  .study-title {margin-top:.5rem;}
+}
