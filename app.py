@@ -9,10 +9,10 @@ import streamlit as st
 
 import data
 from backtest import run_backtest
-from config import CURRENCY, END_EXCLUSIVE, ESTIMATION_END, START, TEST_END, TEST_START, TICKERS
+from config import (BACKTEST_SETTINGS, CURRENCY, END_EXCLUSIVE, ESTIMATION_END,
+                    START, TEST_END, TEST_START, TICKERS)
 from optimizer import optimize_portfolio
 from risk import BANDS, DISCLAIMER, QUESTIONNAIRE, score_risk
-from run_part_b import SETTINGS
 from study_notes import explain_backtest, explain_eda
 
 
@@ -40,7 +40,7 @@ def calculate(profile, prices):
     if len(estimation) < 3 or len(test) < 3:
         raise ValueError("Both study windows need at least three trading dates.")
     allocation = optimize_portfolio(estimation, profile)
-    return profile, allocation, run_backtest(test, allocation["weights"], SETTINGS)
+    return profile, allocation, run_backtest(test, allocation["weights"], BACKTEST_SETTINGS)
 
 
 def open_editor():

@@ -1,8 +1,7 @@
 """Standalone Part B runner: allocations per risk band and a held-out backtest.
 
-Temporary until the Streamlit interface (Part C) calls the same functions.
-Prices come from Part A's ``load_prices``; the optimisation uses the estimation
-window only and the backtest uses the later test window.
+Run from the repository root with ``python -m scripts.run_part_b``.
+The report uses the same execution settings as the Streamlit dashboard.
 """
 
 import argparse
@@ -12,19 +11,11 @@ from pathlib import Path
 import pandas as pd
 
 from backtest import run_backtest
-from config import (TICKERS, START, END_EXCLUSIVE, ESTIMATION_END,
-                    TEST_START, TEST_END)
+from config import (BACKTEST_SETTINGS, END_EXCLUSIVE, ESTIMATION_END, START,
+                    TEST_END, TEST_START, TICKERS)
 from data import load_prices
 from optimizer import optimize_portfolio
 from risk import BANDS
-
-SETTINGS = {
-    'initial_value': 10000,
-    'transaction_cost_bps': 10,
-    'rebalance': 'buy_and_hold',
-    'periods_per_year': 252,
-    'risk_free_rate': 0,
-}
 
 
 def run_project(output_dir):
@@ -40,7 +31,7 @@ def run_project(output_dir):
     for band in BANDS:
         result = optimize_portfolio(estimation, band)
         weights = result['weights']
-        backtest = run_backtest(test, weights, SETTINGS)
+        backtest = run_backtest(test, weights, BACKTEST_SETTINGS)
         allocation_rows.append({
             'band': band['band'],
             'label': band['label'],
@@ -77,7 +68,7 @@ def run_project(output_dir):
         'test_first_close': str(test.index[0].date()),
         'test_last_close': str(test.index[-1].date()),
         'validation_policy': 'Reserved; not used to select weights or constraints.',
-        'backtest_settings': SETTINGS,
+        'backtest_settings': BACKTEST_SETTINGS,
         'assumptions': {
             'returns': 'simple daily returns, annualised by inferred frequency',
             'mean_estimator': 'sample mean shrunk 50% towards cross-sectional average',

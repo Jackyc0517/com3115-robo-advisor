@@ -1,4 +1,5 @@
 """Exercise the portfolio dashboard offline with real risk and backtest calculations."""
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -34,7 +35,8 @@ def market(monkeypatch):
 
 
 def open_app():
-    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=30).run()
+    app_path = Path(__file__).resolve().parents[1] / "app.py"
+    app = AppTest.from_file(str(app_path), default_timeout=30).run()
     assert not app.exception
     return app
 
@@ -78,6 +80,37 @@ def test_home_runs_balanced_example_without_asking_for_answers(market):
     assert pd.Timestamp(TEST_START) <= dates.min() < dates.max() <= pd.Timestamp(TEST_END)
     pd.testing.assert_index_equal(dates, backtest["benchmark_equity_curve"].index)
     assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_dashboard_keeps_estimation_independent_of_held_out_prices(market, monkeypatch):
+    app = open_app()
+    _, original_allocation, original_backtest = app.session_state["result"]
+    original_eda = [table.value for table in app.tabs[1].dataframe]
+    assert len(original_eda) == 2
+
+    load_sample = data.load_prices
+
+    def change_held_out_prices(tickers, start, end):
+        prices = load_sample(tickers, start, end)
+        prices.loc["2023", TICKERS[0]] *= 2
+        test_dates = prices.loc[TEST_START:TEST_END].index
+        prices.loc[test_dates, TICKERS[0]] *= np.linspace(1, 2, len(test_dates))
+        return prices
+
+    st.cache_data.clear()
+    monkeypatch.setattr(data, "load_prices", change_held_out_prices)
+    monkeypatch.setitem(sys.modules, "run_part_b", None)
+    monkeypatch.setitem(sys.modules, "scripts.run_part_b", None)
+    app = open_app()
+    _, allocation, backtest = app.session_state["result"]
+    pd.testing.assert_series_equal(original_allocation["weights"], allocation["weights"])
+    updated_eda = [table.value for table in app.tabs[1].dataframe]
+    assert len(updated_eda) == len(original_eda)
+    for before, after in zip(original_eda, updated_eda):
+        pd.testing.assert_frame_equal(before, after)
+    dates = backtest["equity_curve"].index
+    assert pd.Timestamp(TEST_START) <= dates.min() < dates.max() <= pd.Timestamp(TEST_END)
+    assert not original_backtest["benchmark_equity_curve"].equals(backtest["benchmark_equity_curve"])
 
 
 def test_cancel_discards_draft_and_keeps_example(market):

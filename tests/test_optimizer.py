@@ -29,7 +29,9 @@ def synthetic_prices(days=1000, seed=7):
         ]
     )
     covariance = np.outer(daily_vols, daily_vols) * correlations
-    shocks = rng.standard_normal((days, len(TICKERS))) @ np.linalg.cholesky(covariance).T
+    # Explicit contraction avoids spurious matmul warnings in the macOS fixture.
+    shocks = np.einsum("ij,kj->ik", rng.standard_normal((days, len(TICKERS))),
+                       np.linalg.cholesky(covariance))
     # Centre each column so the realised sample means equal ``daily_means``
     # exactly; this keeps the fixture deterministic and free of sampling noise.
     shocks -= shocks.mean(axis=0)
