@@ -63,12 +63,9 @@ class OptimizationError(RuntimeError):
 
 
 def _validate_prices(estimation_prices):
-    """Check the estimation price matrix and return it unchanged.
+    """Check the asset count and use Part A's shared price contract."""
+    from data import validate_prices
 
-    The contract matches ``data.validate_prices``: sorted, unique, timezone-naive
-    daily dates; one numeric ticker column per asset; finite positive values.
-    Bad input is rejected, never sorted, filled or repaired.
-    """
     if not isinstance(estimation_prices, pd.DataFrame):
         raise TypeError(
             "estimation_prices must be a pandas DataFrame of prices, "
@@ -82,40 +79,22 @@ def _validate_prices(estimation_prices):
             f"got {estimation_prices.shape[1]}"
         )
 
-    index = estimation_prices.index
-    if not isinstance(index, pd.DatetimeIndex) or index.tz is not None:
-        raise ValueError("estimation_prices must have a timezone-naive DatetimeIndex")
-    if index.hasnans or not index.is_unique or not index.is_monotonic_increasing:
-        raise ValueError("estimation_prices dates must be valid, sorted and unique")
-
-    for dtype in estimation_prices.dtypes:
-        if (not pd.api.types.is_numeric_dtype(dtype)
-                or pd.api.types.is_bool_dtype(dtype)
-                or pd.api.types.is_complex_dtype(dtype)):
-            raise ValueError("estimation_prices must contain real numeric prices")
-
-    values = estimation_prices.to_numpy(dtype=float, na_value=np.nan)
-    if not np.isfinite(values).all():
-        raise ValueError("estimation_prices contains NaN or infinite values")
-    if (values <= 0).any():
-        raise ValueError("estimation_prices contains non-positive prices")
-
-    return estimation_prices
+    return validate_prices(estimation_prices)
 
 
 def _simple_returns(prices):
-    """Compute simple returns and drop rows containing NaN or infinity."""
+    """Compute simple returns without silently dropping invalid observations."""
     values = prices.to_numpy(dtype=float)
-    with np.errstate(divide="ignore", invalid="ignore"):
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         returns = values[1:] / values[:-1] - 1.0
-    frame = pd.DataFrame(returns, index=prices.index[1:], columns=prices.columns)
-    frame = frame.replace([np.inf, -np.inf], np.nan)
-    return frame.dropna()
+    if not np.isfinite(returns).all():
+        raise ValueError("estimation returns must be finite")
+    return pd.DataFrame(returns, index=prices.index[1:], columns=prices.columns)
 
 
 def _infer_periods_per_year(index):
     """Infer the number of observations per year from the date spacing."""
-    gaps = np.diff(index.view("int64")) / (86400.0 * 1e9)
+    gaps = (index[1:] - index[:-1]) / pd.Timedelta(days=1)
     median_gap = float(np.median(gaps))
     if median_gap <= 2.0:
         return 252

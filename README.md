@@ -26,7 +26,7 @@ python -m pytest -q -W error
 3. In **Market data**, inspect adjusted closes, their source and retrieval time, and the estimation-period statistics and correlations. **Check recent closes** loads recent daily closes separately.
 4. In **Current allocation**, select **Calculate current weights** for a separate three-year estimate through the previous New York calendar day. Changing the risk profile clears the current estimate until it is recalculated. It does not change the historical study window.
 
-Historical prices load on first visit and market-data downloads may be cached for one hour. If the historical download fails, select **Retry market data** before using the dashboard. Recent prices and current estimates are not live quotes or evidence of intraday execution.
+Historical prices load on first visit and market-data downloads may be cached for one hour. If the historical download fails, retry it from Overview; the questionnaire, recent prices and current allocation remain accessible. Recent prices and current estimates are not live quotes or evidence of intraday execution.
 
 ## Code map and interfaces
 

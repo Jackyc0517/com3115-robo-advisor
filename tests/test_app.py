@@ -1,4 +1,5 @@
 """Exercise the portfolio dashboard offline with real risk and backtest calculations."""
+import json
 import sys
 from pathlib import Path
 
@@ -80,6 +81,48 @@ def test_home_runs_balanced_example_without_asking_for_answers(market):
     assert pd.Timestamp(TEST_START) <= dates.min() < dates.max() <= pd.Timestamp(TEST_END)
     pd.testing.assert_index_equal(dates, backtest["benchmark_equity_curve"].index)
     assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_risk_presets_apply_without_questionnaire(market):
+    app = open_app()
+    curves = []
+    benchmark = app.session_state["result"][2]["benchmark_equity_curve"]
+    choices = [("Conservative", "conservative"), ("Balanced", "balanced"), ("Aggressive", "aggressive")]
+    for label, band in choices:
+        button = app.button(key=f"preset_{band}")
+        assert button.label == label
+        button.click().run()
+        assert not app.exception and not app.get("dialog")
+        profile, allocation, backtest = app.session_state["result"]
+        assert profile["band"] == band and "score" not in profile
+        assert "Self-selected portfolio" in " ".join(n.proto.body for n in app.tabs[0].get("html"))
+        assert app.session_state["applied_profile"] == profile
+        assert np.isclose(allocation["weights"].sum(), 1)
+        pd.testing.assert_series_equal(benchmark, backtest["benchmark_equity_curve"])
+        curves.append(backtest["equity_curve"])
+    assert not curves[0].equals(curves[-1])
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_historical_and_current_allocations_render_donuts(market):
+    app = open_app()
+
+    def check_donut(tab, weights):
+        specs = [json.loads(node.proto.spec) for node in tab.get("arrow_vega_lite_chart")]
+        donuts = [spec for spec in specs if spec.get("layer", [{}])[0].get("mark", {}).get("type") == "arc"]
+        assert len(donuts) == 1
+        arc, center, label = donuts[0]["layer"]
+        assert 0 < arc["mark"]["innerRadius"] < arc["mark"]["outerRadius"]
+        assert arc["encoding"]["theta"]["field"] == "Weight"
+        assert center["encoding"]["text"]["value"] == f"{weights.sum():.0%}"
+        assert label["encoding"]["text"]["value"] == "ALLOCATED"
+        legend = " ".join(node.proto.body for node in tab.get("html"))
+        assert all(ticker in legend and f"{weight:.1%}" in legend for ticker, weight in weights.items())
+
+    check_donut(app.tabs[0], app.session_state["result"][1]["weights"])
+    app.button(key="current_allocation").click().run()
+    assert not app.exception
+    check_donut(app.tabs[2], app.session_state["current_result"]["weights"])
 
 
 def test_dashboard_keeps_estimation_independent_of_held_out_prices(market, monkeypatch):
@@ -205,6 +248,34 @@ def test_recent_close_query_keeps_the_historical_study(market):
     assert not app.exception and len(market) == 2
     assert market[0] == (START, END_EXCLUSIVE) and market[1] != market[0]
     pd.testing.assert_series_equal(app.session_state["result"][2]["equity_curve"], study_curve)
+
+
+def test_historical_failure_does_not_block_recent_prices_or_personal_allocation(market, monkeypatch):
+    loader = data.load_prices
+
+    def without_historical(tickers, start, end):
+        if (start, end) == (START, END_EXCLUSIVE):
+            raise RuntimeError("historical data unavailable")
+        return loader(tickers, start, end)
+
+    monkeypatch.setattr(data, "load_prices", without_historical)
+    app = open_app()
+    assert any("historical data unavailable" in item.value for item in app.error)
+    app.button(key="recent_prices").click().run()
+    assert not app.exception and "recent" in app.session_state
+    open_profile(app)
+    fill_answers(app, "a")
+    app.button(key="apply_profile").click().run()
+    settle_dialog_close(app)
+    app.button(key="current_allocation").click().run()
+    assert not app.exception
+    assert app.session_state["current_result"]["metadata"]["risk_band"] == "conservative"
+    assert "result" not in app.session_state
+
+    monkeypatch.setattr(data, "load_prices", loader)
+    app.button(key="retry_market").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state["result"][0]["band"] == "conservative"
 
 
 def test_current_weights_use_recent_history_on_request_and_leave_backtest_intact(market):

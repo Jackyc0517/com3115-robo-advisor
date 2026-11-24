@@ -1,5 +1,5 @@
 """Portfolio dashboard and optional risk-profile editor for the COM3115 study."""
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from html import escape
 from pathlib import Path
 
@@ -17,10 +17,12 @@ from study_notes import explain_backtest, explain_eda
 
 
 EXAMPLE = next(band for band in BANDS if band["band"] == "balanced")
+RISK_PRESETS = ("conservative", "balanced", "aggressive")
 ASSET_NAMES = {
     "VTI": "US equities", "VXUS": "International equities",
     "IEF": "7–10 year Treasuries", "SHY": "1–3 year Treasuries",
 }
+ASSET_COLORS = {"VTI": "#315EAC", "VXUS": "#994968", "IEF": "#487961", "SHY": "#A26724"}
 PORTFOLIO = "Portfolio"
 BENCHMARK = "Equal weight"
 
@@ -55,6 +57,30 @@ def close_editor():
     st.session_state.profile_open = False
 
 
+def apply_profile(profile, answers):
+    if "historical" in st.session_state:
+        st.session_state.result = calculate(profile, st.session_state.historical)
+    st.session_state.update(applied_profile=profile, applied_answers=answers, profile_open=False)
+    st.session_state.pop("current_result", None)
+
+
+def risk_presets():
+    st.caption("Choose a risk level directly, or use the optional questionnaire. Presets are not personal advice.")
+    applied = st.session_state.get("applied_profile", {})
+    manual_band = applied.get("band") if not st.session_state.get("applied_answers") else None
+    presets = [profile for profile in BANDS if profile["band"] in RISK_PRESETS]
+    for column, profile in zip(st.columns(len(presets)), presets):
+        band = profile["band"]
+        if column.button(profile["label"], key=f"preset_{band}", width="stretch",
+                         type="primary" if manual_band == band else "secondary"):
+            try:
+                apply_profile(profile, {})
+            except (ValueError, RuntimeError, TypeError) as error:
+                st.error(f"Could not apply this profile. {error}")
+            else:
+                st.rerun()
+
+
 @st.dialog("Your risk profile", width="large", on_dismiss=close_editor)
 def edit_profile():
     st.caption(DISCLAIMER)
@@ -74,12 +100,10 @@ def edit_profile():
             st.warning("Please answer: " + " · ".join(missing))
         else:
             try:
-                result = calculate(score_risk(answers), st.session_state.historical)
+                apply_profile(score_risk(answers), answers)
             except (ValueError, RuntimeError, TypeError) as error:
                 st.error(f"Could not apply this profile. {error}")
             else:
-                st.session_state.update(result=result, applied_answers=answers, profile_open=False)
-                st.session_state.pop("current_result", None)
                 st.rerun()
     if actions[1].button("Cancel", key="cancel_profile", width="stretch"):
         close_editor()
@@ -87,18 +111,15 @@ def edit_profile():
 
 
 def load_dashboard():
-    if "result" in st.session_state:
-        return True
     try:
         with st.spinner("Preparing the historical portfolio study…"):
             prices = market_prices(TICKERS, START, END_EXCLUSIVE)
-            result = calculate(EXAMPLE, prices)
+            result = calculate(st.session_state.get("applied_profile", EXAMPLE), prices)
             st.session_state.update(historical=prices, result=result)
     except (ValueError, RuntimeError, TypeError) as error:
-        st.error(f"The historical study is unavailable. {error}")
-        st.button("Retry market data", key="retry_market")
-        return False
-    return True
+        st.session_state.historical_error = str(error)
+    else:
+        st.session_state.pop("historical_error", None)
 
 
 def portfolio_chart(backtest):
@@ -124,21 +145,45 @@ def portfolio_chart(backtest):
 
 
 def show_holdings(allocation):
-    weights = allocation["weights"].sort_values(ascending=False)
+    weights = allocation["weights"].reindex(TICKERS)
+    shares = weights.rename_axis("ETF").reset_index(name="Weight")
+    shares["Asset"] = shares["ETF"].map(ASSET_NAMES)
+    shares["Display order"] = range(len(shares))
+    arc = alt.Chart(shares[shares["Weight"] > 0]).mark_arc(
+        innerRadius=63, outerRadius=106, padAngle=0.016,
+        stroke="#FFFFFF", strokeWidth=1.5,
+        description="ETF allocation by portfolio weight",
+    ).encode(
+        theta=alt.Theta("Weight:Q", stack=True),
+        color=alt.Color("ETF:N", scale=alt.Scale(domain=list(TICKERS),
+                        range=[ASSET_COLORS[ticker] for ticker in TICKERS]), legend=None),
+        order=alt.Order("Display order:Q"),
+        tooltip=["ETF:N", "Asset:N", alt.Tooltip("Weight:Q", format=".1%")],
+    )
+    center = alt.Chart(pd.DataFrame({"anchor": [0]}))
+    total = center.mark_text(fontSize=30, fontWeight="bold", color="#172B45", dy=-8).encode(
+        text=alt.value(f"{weights.sum():.0%}"))
+    label = center.mark_text(fontSize=11, fontWeight="bold", color="#415774", dy=17).encode(
+        text=alt.value("ALLOCATED"))
+    chart = (arc + total + label).properties(height=226).configure(
+        background="transparent").configure_view(stroke=None)
+    with st.container(horizontal_alignment="center"):
+        st.altair_chart(chart, theme=None, width=226)
     items = []
     for ticker, weight in weights.items():
-        items.append(
-            f'<div class="holding"><div class="holding-line"><b>{escape(ticker)}</b>'
-            f'<span>{weight:.1%}</span></div><small>{escape(ASSET_NAMES.get(ticker, ticker))}</small>'
-            f'<div class="track"><i style="width:{weight:.4%}"></i></div></div>'
-        )
+        color = ASSET_COLORS[ticker]
+        items.append(f'<div class="holding-line"><i aria-hidden="true" style="background:{color}"></i>'
+                     f'<span class="holding-name"><b>{escape(ticker)}</b>'
+                     f'<small>{escape(ASSET_NAMES[ticker])}</small></span>'
+                     f'<strong class="holding-weight">{weight:.1%}</strong></div>')
     st.html('<div class="holdings">' + "".join(items) + '</div>')
 
 
 def study_view(profile, allocation, backtest):
     personal = bool(st.session_state.get("applied_answers"))
+    source = portfolio_source()
     st.html(f'<header class="study-title"><h1>Portfolio desk</h1>'
-            f'<p><b>{"Your portfolio" if personal else "Example portfolio"}</b>'
+            f'<p><b>{source} portfolio</b>'
             f'<span class="arrow">→</span>{escape(profile["label"])}'
             + (f' · Score {profile["score"]}/{profile["max_score"]}' if personal else '')
             + '</p></header>')
@@ -196,10 +241,14 @@ def market_view(prices):
         }).round(2), width="stretch")
         st.write("Daily return correlations")
         st.dataframe(summary["correlation"].round(3), width="stretch")
+
+
+def recent_view():
     st.subheader("Recent daily closes")
-    st.caption("Completed sessions, separate from the historical study. Prices are cached for one hour.")
+    st.caption("Completed US trading sessions, not live quotes. Check again for newer closes. "
+               "Download requests may use data cached for up to one hour.")
     if st.button("Check recent closes", key="recent_prices"):
-        today = datetime.now(timezone.utc).date()
+        today = pd.Timestamp.now(tz="America/New_York").date()
         try:
             st.session_state.recent = market_prices(
                 TICKERS, (today - timedelta(days=21)).isoformat(), today.isoformat())
@@ -213,12 +262,18 @@ def market_view(prices):
         st.dataframe(recent.tail(5).sort_index(ascending=False).round(2), width="stretch")
 
 
+def portfolio_source():
+    if st.session_state.get("applied_answers"):
+        return "Your"
+    return "Self-selected" if "applied_profile" in st.session_state else "Example"
+
+
 def current_view(profile):
     st.subheader("Current allocation")
-    example = not st.session_state.get("applied_answers")
-    st.write(f"{'Example' if example else 'Personal'} profile · {profile['label']}")
-    st.caption("Estimate weights from three years of adjusted daily closes through the previous US calendar day. "
-               "The historical backtest stays fixed.")
+    source = portfolio_source()
+    st.write(f'{"Personal" if source == "Your" else source} profile · {profile["label"]}')
+    st.caption("Estimate weights from three years of adjusted daily closes through the previous US calendar day, "
+               "not live prices. Recalculate to check for newer closes. The historical backtest stays fixed.")
     if st.button("Calculate current weights", key="current_allocation"):
         end = pd.Timestamp.now(tz="America/New_York").normalize()
         start = end - pd.DateOffset(years=3)
@@ -249,16 +304,27 @@ with st.container(key="masthead"):
     brand, action = st.columns([3, 2], vertical_alignment="center")
     brand.html('<div class="wordmark"><span class="brand-icon" aria-hidden="true">↗</span>'
                '<strong>COM3115</strong><span class="brand-rule"></span>Robo-Advisor</div>')
-ready = load_dashboard()
 action.button("Edit my profile" if st.session_state.get("applied_answers") else "Create my portfolio",
-              key="open_profile", on_click=open_editor, disabled=not ready)
-if ready:
-    overview, market, current_tab = st.tabs(["Overview", "Market data", "Current allocation"])
-    with overview:
+              key="open_profile", on_click=open_editor)
+overview, market, current_tab = st.tabs(["Overview", "Market data", "Current allocation"])
+with overview:
+    risk_presets()
+    if "result" not in st.session_state and "historical_error" not in st.session_state:
+        load_dashboard()
+    if "historical_error" in st.session_state:
+        if st.button("Retry market data", key="retry_market"):
+            load_dashboard()
+        if "historical_error" in st.session_state:
+            st.error(f"The historical study is unavailable. {st.session_state.historical_error}")
+    if "result" in st.session_state:
         study_view(*st.session_state.result)
-    with market:
+with market:
+    if "historical" in st.session_state:
         market_view(st.session_state.historical)
-    with current_tab:
-        current_view(st.session_state.result[0])
-    if st.session_state.get("profile_open", False):
-        edit_profile()
+    else:
+        st.info("Historical data and exploratory analysis are unavailable. Retry from Overview.")
+    recent_view()
+with current_tab:
+    current_view(st.session_state.get("applied_profile", EXAMPLE))
+if st.session_state.get("profile_open", False):
+    edit_profile()

@@ -179,14 +179,14 @@ def test_single_asset_raises():
 def test_nan_prices_raise():
     prices = PRICES.copy()
     prices.iloc[10, 0] = np.nan
-    with pytest.raises(ValueError, match="NaN or infinite"):
+    with pytest.raises(ValueError, match="finite, strictly positive and not missing"):
         optimizer.optimize_portfolio(prices, {"band": "balanced"})
 
 
 def test_non_positive_prices_raise():
     prices = PRICES.copy()
     prices.iloc[10, 0] = 0.0
-    with pytest.raises(ValueError, match="non-positive prices"):
+    with pytest.raises(ValueError, match="finite, strictly positive and not missing"):
         optimizer.optimize_portfolio(prices, {"band": "balanced"})
 
 
@@ -205,6 +205,35 @@ def test_unsorted_dates_raise():
 def test_non_datetime_index_raises():
     prices = PRICES.reset_index(drop=True)
     with pytest.raises(ValueError, match="DatetimeIndex"):
+        optimizer.optimize_portfolio(prices, {"band": "balanced"})
+
+
+def test_duplicate_tickers_are_rejected():
+    prices = PRICES.set_axis(["VTI", "VTI", "IEF", "SHY"], axis=1)
+    with pytest.raises(ValueError, match="ticker tokens must be unique"):
+        optimizer.optimize_portfolio(prices, {"band": "balanced"})
+
+
+def test_intraday_prices_are_rejected():
+    prices = PRICES.set_axis(pd.date_range("2020-01-01", periods=len(PRICES), freq="h"))
+    with pytest.raises(ValueError, match="daily midnight"):
+        optimizer.optimize_portfolio(prices, {"band": "balanced"})
+
+
+def test_monthly_annualization_is_independent_of_timestamp_resolution():
+    dates = pd.date_range("2010-01-01", periods=100, freq="MS")
+    prices = PRICES.iloc[:len(dates)].set_axis(dates.as_unit("us"))
+    result = optimizer.optimize_portfolio(prices, {"band": "balanced"})
+    assert result["metadata"]["periods_per_year"] == 12
+    reference = optimizer.optimize_portfolio(prices.set_axis(dates.as_unit("ns")), {"band": "balanced"})
+    assert result["volatility_annual"] == pytest.approx(reference["volatility_annual"])
+    assert result["expected_return_annual"] == pytest.approx(reference["expected_return_annual"])
+
+
+def test_nonfinite_returns_are_rejected_without_dropping_rows():
+    prices = PRICES.copy()
+    prices.iloc[20, 0] = 1e-308
+    with pytest.raises(ValueError, match="returns must be finite"):
         optimizer.optimize_portfolio(prices, {"band": "balanced"})
 
 
