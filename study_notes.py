@@ -1,7 +1,27 @@
 """Plain-language observations for the portfolio study."""
 
 from itertools import combinations
-from math import isfinite
+from math import isfinite, sqrt
+
+from config import CURRENCY
+from data import ANNUALIZATION
+
+
+def market_brief_facts(prices, ticker):
+    """Summarise one instrument over the same adjusted-close window as the market chart."""
+    closes = prices[ticker]
+    losses = 1 - closes / closes.cummax()
+    trough = losses.idxmax()
+    peak = closes.loc[:trough].idxmax()
+    return {
+        "ticker": ticker, "window": [str(closes.index[0].date()), str(closes.index[-1].date())],
+        "currency": CURRENCY, "provider": prices.attrs["provider"], "trading_closes": len(closes),
+        "first_adjusted_close": round(float(closes.iloc[0]), 4), "last_adjusted_close": round(float(closes.iloc[-1]), 4),
+        "close_change_pct": round(float(closes.iloc[-1] / closes.iloc[0] - 1) * 100, 4),
+        "annualized_volatility_pct": round(float(closes.pct_change().iloc[1:].std()) * sqrt(ANNUALIZATION) * 100, 4),
+        "max_drawdown_pct": round(float(losses.loc[trough]) * 100, 4),
+        "drawdown_peak": str(peak.date()), "drawdown_trough": str(trough.date()),
+    }
 
 
 def explain_eda(summary) -> str:

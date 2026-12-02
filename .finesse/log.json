@@ -1,0 +1,29 @@
+{
+  "builds": [
+    {
+      "date": "2026-12-02",
+      "target": "Portfolio desk",
+      "register": "product",
+      "seed": "COM3115 / Portfolio Desk / Field Ledger / 2026-12-02 / 02",
+      "selection": "SHA-256 of the UTF-8 string seed + '|' + domain. Use the first byte modulo the number of entries in that domain's ordered choices.",
+      "domains": {
+        "palette": {
+          "choices": ["evergreen and porcelain", "graphite and rust", "ink and cornflower"],
+          "hash": "87427f304b62a6904823d7ee9e798537215c7ba63e225d7287ebeda5b197b752",
+          "index": 0,
+          "tokens": {"paper": "#F3F4EC", "panel": "#FCFCF7", "ink": "#19372E", "accent": "#1F604C"}
+        },
+        "layout": {
+          "choices": ["asymmetric sidebar", "horizontal metrics with a wide performance panel", "full-width stacked ledger"],
+          "hash": "61137a9940276cf4c75424e314980d2840c4f8d7a205df73eb78a1e8cf207d26",
+          "index": 1
+        },
+        "type": {
+          "choices": ["system humanist sans", "Georgia display and Segoe UI tabular figures", "sans display and monospaced figures"],
+          "hash": "70640af69fb8c4a14b82e06b6c8af0dd99110fdc382a075d06f7dcdd366113c8",
+          "index": 1
+        }
+      }
+    }
+  ]
+}

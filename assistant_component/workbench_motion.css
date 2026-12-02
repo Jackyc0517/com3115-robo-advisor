@@ -1,0 +1,66 @@
+/* Enable transitions only after an interaction. Remounting a Streamlit component paints its saved state directly. */
+.pda .wb-main {display:grid;grid-template: auto minmax(0,1fr) / minmax(0,1fr);}
+.pda .pda-chat {grid-area:1 / 1 / 3 / 2;}
+.pda .pda-back {grid-area:1 / 1;justify-self:start;}
+.pda .pda-settings {grid-area:2 / 1;}
+.pda .wb-side {grid-template-columns:50px minmax(0,1fr);}
+.pda[data-rail-hidden] .wb-side {grid-template-columns:0 minmax(0,1fr);}
+.pda .wb-side-scroll {grid-column:2;grid-row:1;}
+.pda .wb-toolrail {grid-column:1;grid-row:1;width:50px;}
+.pda .pda-launch {z-index:901;}
+.pda .wb-history-pop[hidden],.pda .wb-toolrail[hidden],.pda .pda-panel[hidden],
+.pda .pda-chat[hidden],.pda .pda-settings[hidden],.pda .wb-attach:not([open]) .pda-tools {pointer-events:none;}
+@media(max-width:720px) {
+  .pda .wb-body {display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);}
+  .pda .wb-main,.pda .wb-side {grid-area:1 / 1;}
+  .pda[data-mobile=chat] .wb-side,.pda[data-mobile=tools] .wb-main {pointer-events:none;}
+  .pda .wb-side {grid-template-columns:48px minmax(0,1fr);}
+  .pda .wb-toolrail {width:48px;}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .pda[data-wb-animate] {--wb-time:185ms;--wb-ease:cubic-bezier(.22,.72,.28,1);}
+  .pda[data-wb-animate] :is(.wb-history-pop,.pda-settings,.pda-chat,.wb-toolrail) {
+    transition:opacity var(--wb-time) var(--wb-ease),translate var(--wb-time) var(--wb-ease),display var(--wb-time) allow-discrete;
+  }
+  .pda[data-wb-animate] .wb-side {transition:grid-template-columns var(--wb-time) var(--wb-ease);}
+  .pda[data-wb-animate] .pda-panel {transition:clip-path 230ms var(--wb-ease),display 230ms allow-discrete;clip-path:inset(0);}
+  .pda[data-wb-animate][data-picking] .pda-panel {transition:none;display:none!important;}
+  .pda[data-wb-animate] .pda-panel[hidden] {clip-path:inset(calc(100% - 39px) 0 0);}
+  .pda[data-wb-animate] .pda-panel:not([hidden]):not([data-wb-revealing]) {clip-path:none;}
+  .pda[data-wb-animate] .pda-chat[hidden] {translate:-18px 0;opacity:0;}
+  .pda[data-wb-animate] .pda-settings[hidden] {translate:18px 0;opacity:0;}
+  .pda[data-wb-animate] .wb-history-pop[hidden] {translate:0 -9px;opacity:0;}
+  .pda[data-wb-animate] .wb-toolrail[hidden] {translate:-42px 0;opacity:0;}
+  .pda[data-wb-animate] .wb-attach::details-content {content-visibility:visible;}
+  .pda[data-wb-animate] .pda-tools {transition:opacity 150ms var(--wb-ease),translate 150ms var(--wb-ease),visibility 150ms;}
+  .pda[data-wb-animate] .wb-attach:not([open]) .pda-tools {visibility:hidden;translate:0 8px;opacity:0;}
+  .pda[data-wb-animate] .pda-preview-dialog {
+    transition:display 160ms allow-discrete,overlay 160ms allow-discrete,opacity 160ms var(--wb-ease),translate 160ms var(--wb-ease);
+  }
+  .pda[data-wb-animate] .pda-preview-dialog:not([open]) {translate:0 12px;opacity:0;pointer-events:none;}
+  .pda[data-wb-animate] .pda-preview-dialog::backdrop {transition:background-color 160ms;}
+  .pda[data-wb-animate] .pda-preview-dialog:not([open])::backdrop {background-color:transparent;}
+  .pda[data-wb-animate] .pda-feed {transition:translate 140ms var(--wb-ease),opacity 140ms;}
+  .pda[data-wb-animate] .pda-feed[data-wb-leaving] {translate:var(--wb-depart);opacity:.76;}
+  @starting-style {
+    .pda[data-wb-animate] .pda-panel:not([hidden])[data-wb-revealing] {clip-path:inset(calc(100% - 39px) 0 0);}
+    .pda[data-wb-animate] .wb-toolrail:not([hidden]) {translate:-42px 0;opacity:0;}
+    .pda[data-wb-animate] .wb-history-pop:not([hidden]) {translate:0 -9px;opacity:0;}
+    .pda[data-wb-animate] .pda-chat:not([hidden]) {translate:-18px 0;opacity:0;}
+    .pda[data-wb-animate] .pda-settings:not([hidden]) {translate:18px 0;opacity:0;}
+    .pda[data-wb-animate] .wb-attach[open] .pda-tools {translate:0 8px;opacity:0;}
+    .pda[data-wb-animate] .pda-preview-dialog[open] {translate:0 12px;opacity:0;}
+    .pda[data-wb-animate] .pda-preview-dialog[open]::backdrop {background-color:transparent;}
+  }
+}
+@media(max-width:720px) and (prefers-reduced-motion:no-preference) {
+  .pda[data-wb-animate] :is(.wb-side,.wb-main) {
+    transition:grid-template-columns var(--wb-time) var(--wb-ease),translate var(--wb-time) var(--wb-ease),opacity var(--wb-time) var(--wb-ease),display var(--wb-time) allow-discrete;
+  }
+  .pda[data-wb-animate][data-mobile=chat] .wb-side {translate:-28px 0;opacity:0;}
+  .pda[data-wb-animate][data-mobile=tools] .wb-main {translate:28px 0;opacity:0;}
+  @starting-style {
+    .pda[data-wb-animate][data-mobile=tools] .wb-side {translate:-28px 0;opacity:0;}
+    .pda[data-wb-animate][data-mobile=chat] .wb-main {translate:28px 0;opacity:0;}
+  }
+}

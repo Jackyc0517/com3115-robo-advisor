@@ -1,0 +1,112 @@
+<template class="pda-template">
+  <div class="pda">
+    <button type="button" class="pda-launch" aria-expanded="false" aria-controls="pda-panel"><span>Portfolio workbench</span><span aria-hidden="true">⌃</span></button>
+    <section class="pda-panel" id="pda-panel" aria-label="Portfolio workbench">
+      <div class="wb-resize-grip" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Workbench height" aria-controls="pda-panel" aria-valuemin="20" aria-valuemax="80" aria-valuenow="40" aria-describedby="wb-resize-help" aria-keyshortcuts="ArrowUp ArrowDown Home End Enter" title="Drag to resize the workbench. Double-click to restore 40%."></div>
+      <span class="pda-sr" id="wb-resize-help">Drag up or down, or use the arrow keys. Home and End select the minimum and maximum. Double-click or press Enter to restore 40%.</span>
+      <header class="pda-head">
+        <div class="wb-brand"><button type="button" class="wb-rail-toggle" aria-controls="wb-toolrail" aria-expanded="true" aria-label="Hide study tool rail" title="Hide study tool rail"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m7-11-3 3 3 3"/></svg></button><span>Workbench</span></div>
+        <button type="button" class="wb-mobile-switch" aria-label="Switch between tools and conversation">Tools</button>
+        <div class="wb-chat-heading"><span class="pda-heading">Portfolio assistant</span></div>
+        <button type="button" class="wb-new" aria-label="New conversation" title="New conversation"><span aria-hidden="true">＋</span><span>New chat</span></button>
+        <div class="wb-history-wrap">
+          <button type="button" class="wb-history-open" aria-label="Conversation history" title="Conversation history" aria-expanded="false" aria-haspopup="dialog" aria-controls="wb-history-pop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 5v5h5m4-4v6l4 2"/></svg><span>History</span></button>
+          <section class="wb-history-pop" id="wb-history-pop" role="dialog" aria-modal="false" aria-labelledby="wb-history-title" hidden>
+            <header><h2 id="wb-history-title">Conversation history</h2><button type="button" class="wb-history-close" aria-label="Close history" title="Close history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10m0-10L7 17"/></svg></button></header>
+            <nav class="wb-history" aria-label="Conversations"></nav>
+          </section>
+        </div>
+        <button type="button" class="pda-settings-open pda-icon" aria-label="Model settings" title="Model settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg><span>Model settings</span></button>
+        <button type="button" class="wb-expand pda-icon" aria-label="Expand workbench" title="Expand workbench"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 13 5-5 5 5m-10 4 5-5 5 5"/></svg></button>
+        <button type="button" class="pda-min pda-icon" aria-label="Collapse workbench" title="Collapse workbench"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button>
+      </header>
+      <div class="wb-body">
+        <aside class="wb-side" aria-label="Workbench tools">
+          <nav class="wb-toolrail" id="wb-toolrail" aria-label="Study tools">
+            <button type="button" data-wb-tool="comparison" aria-label="Risk profiles" aria-expanded="false" title="Risk profiles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h15m-3-3 4 3-4 3M21 17H6m3-3-4 3 4 3"/></svg></button>
+            <button type="button" data-wb-tool="assumptions" aria-label="Backtest" aria-expanded="false" title="Backtest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v15h18M6 15l4-5 4 2 5-7"/></svg></button>
+            <button type="button" data-wb-tool="model_estimates" aria-label="Allocation model" aria-expanded="false" title="Allocation model"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v4m-7 5v-5h14v5"/><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/></svg></button>
+          </nav>
+          <div class="wb-side-scroll">
+            <div data-workbench-toolhost></div>
+            <section class="wb-presets" aria-labelledby="wb-analysis-title">
+              <h2 id="wb-analysis-title">Page analysis</h2>
+              <button type="button" data-wb-preset="overview">Review historical backtest</button>
+              <button type="button" data-wb-preset="market">Explain market data</button>
+              <button type="button" data-wb-preset="current">Explain current allocation</button>
+            </section>
+          </div>
+        </aside>
+        <div class="wb-main" data-workbench-drop>
+          <div class="pda-chat">
+            <div class="pda-settings-confirmation" role="status" hidden></div>
+            <div class="pda-feed" role="log" aria-label="Conversation" aria-live="polite"></div>
+            <div class="wb-composer">
+              <div class="wb-context" aria-label="Attached dashboard modules"></div>
+              <div class="pda-selection" hidden><span></span><button type="button" class="pda-clear" aria-label="Clear section">×</button></div>
+              <div class="pda-dates" hidden></div>
+              <div class="wb-chart-context" hidden>Chart to edit<button type="button" aria-label="Remove chart reference">×</button></div>
+              <div class="pda-draft-images" hidden><ol class="pda-attachment-list" aria-label="Images attached to this question"></ol><p class="pda-image-sharing" id="pda-image-sharing"></p></div>
+              <div class="pda-notice" role="status"></div>
+              <form class="pda-form">
+                <details class="wb-attach"><summary aria-label="Attach images or select a section" title="Attach images or select a section">＋</summary>
+                  <div class="pda-tools">
+                    <button type="button" class="pda-add-images">Add images</button><input type="file" class="pda-file-input" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                    <button type="button" class="pda-pick">Capture area</button>
+                    <select class="pda-select" aria-label="Select a dashboard section"><option value="">Choose section</option></select>
+                  </div>
+                </details>
+                <button type="button" class="wb-module-add" data-workbench-add-selection disabled>Add <span data-workbench-selection-count>0</span></button>
+                <button type="button" class="wb-module-cancel" data-workbench-cancel-selection aria-label="Cancel module selection" title="Cancel module selection" hidden>×</button>
+                <label class="pda-sr" for="pda-question">Message the portfolio assistant</label>
+                <textarea class="pda-question" id="pda-question" rows="1" placeholder="Ask about this portfolio…" maxlength="1200" aria-describedby="pda-image-sharing"></textarea>
+                <button type="submit" class="pda-send" aria-label="Send question" title="Send question"><span class="wb-send-label" hidden>Interpret</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6"/></svg></button>
+              </form>
+            </div>
+          </div>
+          <button type="button" class="pda-back" hidden>← Back to conversation</button>
+      <form class="pda-settings" hidden>
+        <div class="pda-settings-fields">
+          <div class="pda-field-row">
+            <label>Provider<select class="pda-provider">
+              <option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option><option value="custom">Custom</option>
+            </select></label>
+            <label>API protocol<select class="pda-protocol">
+              <option value="openai">OpenAI compatible</option><option value="anthropic">Anthropic Messages</option>
+            </select></label>
+          </div>
+          <label>Base URL<input class="pda-base" type="url" placeholder="https://api.example.com/v1" required autocomplete="off" spellcheck="false"></label>
+          <label>API key<input class="pda-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="pda-key-description"></label>
+          <p id="pda-key-description" class="pda-field-note">The app server uses the key to load available models from this public HTTPS endpoint.</p>
+          <label class="pda-model-list">Model<select class="pda-model"></select></label>
+          <label class="pda-model-id">Model ID<input class="pda-manual" type="text" autocomplete="off" spellcheck="false" placeholder="Enter a model ID"></label>
+          <div class="pda-discovery"><span role="status" class="pda-settings-status"></span>
+            <button type="button" class="pda-refresh">Refresh models</button>
+          </div>
+        </div>
+        <div class="pda-settings-actions">
+          <button type="button" class="pda-reset">Use server default</button>
+          <button type="submit" class="pda-save">Save for session</button>
+        </div>
+      </form>
+        </div>
+      </div>
+    </section>
+    <div class="pda-overlay" hidden>
+      <div class="pda-rect" hidden></div>
+      <div class="pda-hint"><span role="status">Drag across a chart or figures</span><button type="button">Cancel</button></div>
+    </div>
+    <dialog class="pda-preview-dialog" aria-labelledby="pda-preview-title">
+      <header class="pda-preview-head"><h2 id="pda-preview-title">Image preview</h2>
+        <button type="button" class="pda-preview-zoom" aria-pressed="false">Actual size</button>
+        <button type="button" class="pda-icon pda-preview-close" aria-label="Close preview" title="Close preview" autofocus>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="pda-preview-stage" tabindex="0" aria-label="Image preview">
+        <img class="pda-preview-image" alt="Attached image">
+      </div>
+    </dialog>
+  </div>
+</template>

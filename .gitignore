@@ -4,8 +4,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ipynb_checkpoints/
-.env
-.env.*
+*.[eE][nN][vV]
+*.[eE][nN][vV].*
 .streamlit/secrets.toml
 .DS_Store
 ._*

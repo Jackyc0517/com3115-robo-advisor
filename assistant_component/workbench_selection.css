@@ -1,0 +1,95 @@
+.wb-selection-layer {
+  position: fixed; inset: 0; pointer-events: none; z-index: 995;
+  color: #19372e; font-family: "Inter", system-ui, sans-serif;
+}
+.wb-selection-layer [hidden] {display: none !important;}
+.wb-module-handle, .wb-selection-bar button {
+  pointer-events: auto; font-family: inherit; cursor: pointer;
+}
+.wb-module-handle {
+  position: absolute; inset: 0 auto auto 0; width: 36px; height: 36px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 7px; color: #fff; background: transparent;
+  touch-action: manipulation; -webkit-touch-callout: none; user-select: none;
+}
+.wb-module-handle::before, .wb-module-handle::after {content: ""; grid-area: 1/1;}
+.wb-module-handle::before {
+  width: 16px; height: 16px; border-radius: 5px; background: #fcfcf7; border: 1px solid #719281;
+  box-shadow: 0 1px 3px #163e2d29;
+}
+.wb-module-handle[aria-checked="true"]::before {border-color: #1f604c; background: #1f604c;}
+.wb-module-handle::after {
+  width: 8px; height: 4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  opacity: 0; transform: translateY(-1px) rotate(-45deg) scale(.65);
+}
+.wb-module-handle[aria-checked="true"]::after {opacity:1;transform:translateY(-1px) rotate(-45deg) scale(1);}
+.wb-module-handle:disabled {opacity: .35; cursor: default;}
+.wb-module-handle:focus-visible, .wb-selection-bar button:focus-visible, [data-wb-module]:focus-visible {
+  outline: 2px solid #186b53; outline-offset: -2px;
+}
+[data-wb-module][data-wb-lifted] {user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;}
+[data-wb-selectable], [data-wb-lifted] {
+  border-radius: 9px;
+  box-shadow: 0 7px 7px -5px #1836266b, 0 12px 22px -12px #18362659;
+}
+[data-wb-staged], [data-wb-lifted] {
+  box-shadow: 0 9px 9px -6px #19372e80, 0 16px 26px -12px #19372e66;
+}
+[data-wb-staged] {outline: 1px solid #759b87; outline-offset: -1px;}
+[data-wb-selectable] {touch-action:manipulation;}
+[data-wb-selectable], [data-wb-selectable] :is(svg.marks,svg.marks path,canvas,td,th) {cursor:pointer;}
+@media (prefers-reduced-motion: no-preference) {
+  [data-wb-module] {transition: translate .17s ease-out, box-shadow .17s ease-out;}
+  .wb-module-handle::before {animation:wb-choice-in .14s ease-out both;transition:background-color .12s,border-color .12s;}
+  .wb-module-handle::after {transition:opacity .12s,transform .15s cubic-bezier(.2,.8,.25,1);}
+  [data-wb-selectable] {translate: 0 -3px; animation: wb-selection-rock .65s ease-in-out 2;}
+  [data-wb-selectable]:nth-child(even) {animation-direction: reverse; animation-duration: .72s;}
+  [data-wb-staged], [data-wb-lifted] {translate: 0 -5px;}
+  @keyframes wb-selection-rock {0%,100% {rotate: 0deg;} 25% {rotate: -.20deg;} 75% {rotate: .16deg;}}
+  @keyframes wb-choice-in {from {opacity:0;scale:.85;} to {opacity:1;scale:1;}}
+}
+[data-workbench-drop][data-wb-over] {outline: 3px solid #3e8a64; outline-offset: -3px;}
+.wb-selection-ghost {
+  position: absolute; inset: 0 auto auto 0; width: min(250px, 66vw);
+  box-sizing: border-box; padding: 10px; border-radius: 9px; border: 1px solid #93ab9d;
+  color: #19372e; background: #fcfcf7; pointer-events: none; isolation: isolate;
+  box-shadow: 0 4px 4px -2px #19372e57, 0 13px 25px -7px #102a1eb3;
+}
+.wb-selection-ghost[data-wb-stack] {
+  box-shadow: 2px 3px #edf2e9, 3px 4px #98aa9c, 5px 6px #edf2e9, 6px 7px #93a798, 0 16px 26px -6px #102a1e9e;
+}
+.wb-drag-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;border-bottom:1px solid #d4ded4;}
+.wb-drag-heading strong,.wb-drag-heading span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wb-drag-heading strong {font-size:12px;line-height:1.25;font-weight:680;}
+.wb-drag-heading span {flex:none;max-width:43%;font-size:10px;color:#486450;}
+.wb-drag-content {margin-top:6px;overflow:hidden;min-height:26px;max-height:87px;}
+.wb-drag-content img,.wb-drag-content canvas {display:block;width:100%;height:79px;object-fit:contain;}
+.wb-drag-metrics {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-radius:4px;padding:4px 2px;}
+.wb-drag-metrics div {padding:5px;display:grid;gap:4px;align-content:start;}
+.wb-drag-metrics div + div {border-left:1px solid #718a7866;}
+.wb-drag-metrics span {font-size:9px;line-height:1.15;color:#446450;}
+.wb-drag-metrics b {font-size:clamp(12px,3vw,18px);font-variant-numeric:tabular-nums;font-weight:670;line-height:1.1;}
+.wb-drag-lines {display:grid;gap:4px;align-content:start;padding:2px 0;font-size:10px;line-height:1.25;color:#40584a;}
+.wb-drag-lines div {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wb-drag-lines div:first-child {font-weight:650;color:#1d4433;}
+.wb-selection-fallback, .wb-selection-bar {
+  position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%); max-width: calc(100vw - 24px); box-sizing: border-box;
+  background: #fcfcf7; border: 1px solid #809889; box-shadow: 0 4px 20px #173b2c26;
+  color: #19372e; font-size: 13px; line-height: 1.3;
+}
+.wb-selection-fallback {
+  min-width: min(260px, calc(100vw - 24px)); padding: 17px 16px; text-align: center;
+  pointer-events: auto; border: 2px dashed #428368; border-radius: 12px; font-weight: 650;
+}
+.wb-selection-fallback[data-wb-over] {color: white; background: #235d48;}
+.wb-selection-bar {display: flex; align-items: center; gap: 6px; border-radius: 12px; padding: 5px 7px 5px 12px; pointer-events: auto;}
+.wb-selection-bar span {white-space: nowrap; margin-right: 5px; font-weight: 600;}
+.wb-selection-bar button {white-space: nowrap; border: 0; background: transparent; padding: 7px 9px; border-radius: 7px; color: #254a39;}
+.wb-selection-bar button[data-workbench-add-selection] {color: white; background: #1f604c;}
+.wb-selection-bar button:disabled {opacity: .45; cursor: default;}
+.wb-selection-announcer {position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;}
+@media (forced-colors: active) {
+  [data-wb-module][data-wb-staged], [data-wb-module][data-wb-lifted], [data-workbench-drop][data-wb-over] {outline-color: Highlight;}
+  .wb-module-handle::before {border-color: ButtonText;}
+  .wb-module-handle[aria-checked="true"]::after {color: Highlight;}
+}

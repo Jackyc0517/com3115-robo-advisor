@@ -1,0 +1,21 @@
+.wb-markdown {min-width:0;max-width:72ch;line-height:1.55;overflow-wrap:anywhere;}
+.wb-markdown > :first-child {margin-top:0;}
+.wb-markdown > :last-child {margin-bottom:0;}
+.wb-markdown :is(p,ol,ul,blockquote,pre,.wb-table-scroll) {margin:.3rem 0 .75rem;}
+.wb-markdown :is(h1,h2,h3,h4) {margin:.9rem 0 .3rem;font:650 1.03rem/1.3 var(--body,"Segoe UI",sans-serif);color:#1c4335;}
+.wb-markdown :is(ol,ul) {padding-inline-start:1.35rem;}
+.wb-markdown li > p {margin:0;}
+.wb-markdown code {font: .86em/1.4 Consolas,monospace;background:#e8ede6;padding:.1em .28em;border-radius:3px;}
+.wb-markdown pre {overflow-x:auto;background:#eef1ec;border:1px solid #d5ddd4;padding:.65rem;border-radius:6px;}
+.wb-markdown pre code {background:transparent;padding:0;}
+.wb-markdown blockquote {color:#4b6156;padding-left:.8rem;border-left:2px solid #8ba396;}
+.wb-markdown a {color:#1b604a;text-underline-offset:.16em;}
+.wb-table-scroll {overflow-x:auto;}
+.wb-markdown table {border-collapse:collapse;width:max-content;max-width:100%;font-variant-numeric:tabular-nums;}
+.wb-markdown :is(td,th) {padding:.35rem .6rem;text-align:start;border-bottom:1px solid #d2dace;}
+.wb-markdown th {background:#eaf0e7;}
+.wb-answer-chart {margin:.8rem 0 1rem;padding:.6rem .75rem;border:1px solid #cdd9d0;border-radius:8px;background:#fafcf7;min-width:0;}
+.wb-answer-chart figcaption {display:flex;gap:.5rem;justify-content:space-between;align-items:center;}
+.wb-answer-chart figcaption button {color:#215942;border:1px solid #c8d6c9;border-radius:5px;background:transparent;padding:.22rem .5rem;font-size:.8rem;cursor:pointer;}
+.wb-chart-plot {height:200px;width:100%;min-width:0;}
+.wb-inline-image {display:block;max-width:100%;max-height:20rem;object-fit:contain;margin:.6rem 0;}

@@ -1,23 +1,34 @@
 """Exercise the portfolio dashboard offline with real risk and backtest calculations."""
 import json
 import sys
+from functools import partial
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
 import pytest
 import streamlit as st
+from streamlit.components.v2.component_manager import BidiComponentManager
 from streamlit.testing.v1 import AppTest
 
 import data
 import optimizer
 from config import END_EXCLUSIVE, ESTIMATION_END, START, TEST_END, TEST_START, TICKERS
-from risk import QUESTIONNAIRE
+from portfolio_comparison import profile_facts
+from risk import BANDS, QUESTIONNAIRE
+
+
+# AppTest 1.51 mocks the runtime's v2 registry. Use the real registry for component events.
+_test_components = BidiComponentManager()
 
 
 @pytest.fixture
 def market(monkeypatch):
     """Deterministic daily prices for both the historical study and recent-data view."""
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr("streamlit.testing.v1.app_test.MagicMock",
+                        partial(MagicMock, bidi_component_registry=_test_components))
     st.cache_data.clear()
     downloads = []
 
@@ -40,6 +51,10 @@ def open_app():
     app = AppTest.from_file(str(app_path), default_timeout=30).run()
     assert not app.exception
     return app
+
+
+def component(root, key):
+    return next(node for node in root.get("bidi_component") if node.proto.id.endswith(f"-{key}"))
 
 
 def open_profile(app):
@@ -70,9 +85,12 @@ def test_home_runs_balanced_example_without_asking_for_answers(market):
     assert "Example portfolio" in content and "Balanced" in content
     assert all(ticker in content for ticker in TICKERS)
     assert overview.get("arrow_vega_lite_chart")
-    assert any({"Portfolio", "Equal weight"} <= set(table.value.columns)
-               for table in overview.dataframe)
+    assert component(app, "study_workspace")
+    assert all(not any(node.proto.id.endswith("-study_workspace") for node in tab.get("bidi_component"))
+               for tab in app.tabs)
     profile, allocation, backtest = app.session_state["result"]
+    assert any(f"USD {backtest['assumptions']['initial_value']:,.0f} starting capital" in caption.value
+               for caption in overview.caption)
     assert profile["band"] == "balanced" and "score" not in profile
     assert list(allocation["weights"].index) == list(TICKERS)
     assert np.isclose(allocation["weights"].sum(), 1)
@@ -80,6 +98,35 @@ def test_home_runs_balanced_example_without_asking_for_answers(market):
     dates = backtest["equity_curve"].index
     assert pd.Timestamp(TEST_START) <= dates.min() < dates.max() <= pd.Timestamp(TEST_END)
     pd.testing.assert_index_equal(dates, backtest["benchmark_equity_curve"].index)
+    assert market == [(START, END_EXCLUSIVE)]
+
+
+def test_study_workspace_receives_profiles_and_metrics_from_the_same_historical_study(market):
+    app = open_app()
+    data = json.loads(component(app, "study_workspace").proto.json)
+    assert data["activeBand"] == "balanced"
+    _, allocation, backtest = app.session_state["result"]
+    notes = " ".join(data["modelNotes"])
+    assert data["contextKey"] and "Markowitz" in notes
+    assert f"{allocation['expected_return_annual']:.2%}" in notes
+    assert f"{backtest['assumptions']['transaction_cost_bps']:g} bps" in data["assumptions"]
+    dates = backtest["equity_curve"].index
+    assert f"{dates[0]:%Y-%m-%d} to {dates[-1]:%Y-%m-%d}" in data["comparisonCaption"]
+    profiles = {item["band"]: item for item in data["profiles"]}
+    assert set(profiles) == {band["band"] for band in BANDS}
+    assert profiles["balanced"] == profile_facts(app.session_state["result"])
+    for item in profiles.values():
+        weights = item["initial_weights_pct"]
+        assert set(weights) == set(TICKERS) and sum(weights.values()) == pytest.approx(100, abs=1e-5)
+
+    by_label = {row["label"]: row for row in data["metrics"]}
+    assert by_label["Total return"]["portfolio"] == f"{backtest['metrics']['total_return']:.2%}"
+    assert by_label["Total return"]["benchmark"] == f"{backtest['benchmark_metrics']['total_return']:.2%}"
+    app.button(key="preset_aggressive").click().run()
+    assert not app.exception
+    changed = json.loads(component(app, "study_workspace").proto.json)
+    assert changed["contextKey"] != data["contextKey"] and changed["activeBand"] == "aggressive"
+    assert profiles["aggressive"] == profile_facts(app.session_state["result"])
     assert market == [(START, END_EXCLUSIVE)]
 
 
