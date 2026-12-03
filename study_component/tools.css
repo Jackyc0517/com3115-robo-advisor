@@ -17,7 +17,7 @@
   color: #294f3d; background: transparent; border: 0; border-radius: .4rem;}
 .study-apps .study-close:hover {background: #dce6d7;}
 .study-apps .study-close svg {display: block; width: 1.12rem; height: 1.12rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round;}
-.study-apps .study-window-body {min-height: 0; overflow: auto; overscroll-behavior: contain; padding: .95rem 1.1rem 1.05rem; scrollbar-width: thin;}
+.study-apps .study-window-body {min-height: 0; padding: .95rem 1.1rem 1.05rem;}
 .study-apps .study-content {min-width: 0;}
 .study-apps .study-content p {margin: 0 0 .75rem; max-width: 76ch; overflow-wrap: break-word;}
 .study-apps .study-content p:last-child {margin-bottom: 0;}
