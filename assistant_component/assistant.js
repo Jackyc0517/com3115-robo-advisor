@@ -94,14 +94,15 @@ function chartDateLabel(domain, fractions) {
 function studySelection() {
   const root = document.querySelector(".study-apps");
   if (!root) return {};
-  const {activeTool, firstBand, secondBand, modelRequestId} = root.dataset;
-  return {activeTool, firstBand, secondBand, modelRequestId: modelRequestId || null};
+  const {activeTool, firstBand, secondBand, modelRequestId, experimentRequestId} = root.dataset;
+  return {activeTool, firstBand, secondBand, modelRequestId: modelRequestId || null, experimentRequestId: experimentRequestId || null};
 }
 
 function selectionScene(scope) {
-  const {activeTool, firstBand, secondBand} = studySelection();
+  const {activeTool, firstBand, secondBand, experimentRequestId} = studySelection();
   const tool = scope.regions.includes(activeTool) ? activeTool : "";
-  return JSON.stringify([activeTab(), tool, ...(tool === "comparison" ? [firstBand, secondBand] : [])]);
+  return JSON.stringify([activeTab(), tool, ...(tool === "comparison" ? [firstBand, secondBand] : []),
+    ...(tool === "asset_experiment" ? [experimentRequestId] : [])]);
 }
 
 const imageLimit = 6, imageBytes = 2 * 1024 * 1024, totalImageBytes = 8 * 1024 * 1024;
@@ -950,8 +951,8 @@ export default function render({parentElement, data, setTriggerValue}) {
       if (!send.disabled) $(".pda-form").requestSubmit();
     }
   };
-  function sendQuestion(explicit, preset, followupTurnId) {
-    if (state.pending || !synced || state.attachments.some(item => !item.src)) return;
+  function sendQuestion(explicit, preset, followupTurnId, experimentRequestId) {
+    if (state.pending || !synced || (!explicit && state.attachments.some(item => !item.src))) return;
     const modules = explicit ? [] : modulePicker?.getSelected() || [];
     const text = explicit || question.value.trim() || (state.attachments.length ? imageQuestion : state.chart ? "Explain this chart." : modules.length ? "Explain the selected dashboard modules." : "");
     if (!text) return;
@@ -964,8 +965,22 @@ export default function render({parentElement, data, setTriggerValue}) {
     if (!explicit && state.chart) payload.chart = state.chart;
     if (preset) payload.preset = preset;
     if (followupTurnId) payload.followupTurnId = followupTurnId;
+    if (experimentRequestId) payload.experimentRequestId = experimentRequestId;
     dispatch("send",payload);
   }
+  function explainExperiment(event) {
+    const requestId = event.detail?.requestId;
+    if (typeof requestId !== "string" || !requestId) return;
+    if (state.settingsDraft) settings.cancel();
+    state.mobileView = "chat"; open(true,false); layout();
+    if (!synced || state.pending) {
+      notice.textContent = "Wait for the active conversation to finish loading, then choose Explain this comparison again.";
+      return;
+    }
+    notice.textContent = "";
+    sendQuestion("Explain the historical ETF universe comparison and its benchmarks.", "asset_experiment", null, requestId);
+  }
+  document.addEventListener("explain-asset-experiment", explainExperiment);
   $(".pda-form").onsubmit = event => { event.preventDefault(); if (!send.disabled) sendQuestion(); };
   function keydown(event) {
     if (viewer.open || document.querySelector(modal)) return;
@@ -1050,6 +1065,7 @@ export default function render({parentElement, data, setTriggerValue}) {
     observer.disconnect();
     document.removeEventListener("keydown", keydown, true);
     document.removeEventListener("study-tools-change", toolsChanged);
+    document.removeEventListener("explain-asset-experiment", explainExperiment);
     portal.remove();
     if (state.dispose === dispose) state.dispose = null;
   }

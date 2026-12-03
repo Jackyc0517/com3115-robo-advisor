@@ -1,7 +1,7 @@
 """Source dashboard facts for module attachments and the three workbench shortcuts."""
 import pandas as pd
 
-from selection_context import REGIONS, TAB_REGIONS, image_selection_facts, region_data, selection_facts
+from selection_context import REGIONS, TAB_REGIONS, experiment_snapshot, image_selection_facts, region_data, selection_facts
 from study_workspace import selected_comparison
 
 
@@ -48,6 +48,19 @@ def dashboard_catalog(state):
 
 
 def workbench_facts(state, event, historical_facts):
+    if event.get("preset") == "asset_experiment":
+        if not state.get("workbench_conversation") or event.get("conversationId") != state["workbench_conversation"]:
+            raise ValueError("The active conversation changed. Open the comparison and explain it again.")
+        result = experiment_snapshot(state, event.get("experimentRequestId"))
+        return {
+            "analysis_focus": ("Use this attached experiment for this question. Compare the four-ETF baseline "
+                               "and five-ETF experiment against their respective equal-weight benchmarks. "
+                               "Deltas are expanded minus baseline; drawdown is a positive loss magnitude, "
+                               "and Sharpe differences are in ratio units. A single held-out period cannot "
+                               "establish future performance. The applied portfolio is unchanged."),
+            "attached_modules": [{"tab": "Workbench", "region": "asset_experiment",
+                                  "label": f"ETF experiment · {result['ticker']}", "facts": result}],
+        }
     catalog = state.get("workbench_catalog", [])
     by_region = {item["region"]: item for item in catalog}
     requested = event.get("modules") or []

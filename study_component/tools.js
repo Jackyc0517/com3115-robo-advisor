@@ -97,6 +97,46 @@ function scenarioContent(model) {
   ];
 }
 
+function assetResultContent(result) {
+  const {ticker, baseline, expanded, delta, period, execution} = result;
+  const columns = ["Original", "With " + ticker, "Change"];
+  function number(value, suffix = "", signed = false) {
+    if (!Number.isFinite(value)) return "—";
+    if (value !== 0 && Math.abs(value) < 0.01) {
+      return (value < 0 ? "−" : signed ? "+" : "") + "<0.01" + suffix;
+    }
+    const rounded = Number(value.toFixed(2));
+    return (signed && rounded > 0 ? "+" : "") + rounded.toFixed(2) + suffix;
+  }
+  function performance(title, field) {
+    const measures = [["Total return", "total_return_pct"], ["Annualised growth", "cagr_pct"],
+      ["Annualised volatility", "annualized_volatility_pct"], ["Maximum drawdown", "max_drawdown_pct"],
+      ["Sharpe ratio", "sharpe_ratio"]];
+    return table(title, ["Metric", ...columns], measures.map(([label, key]) => {
+      const ratio = key === "sharpe_ratio";
+      return [label, number(baseline[field][key], ratio ? "" : "%"), number(expanded[field][key], ratio ? "" : "%"),
+        number(delta[field][key], ratio ? "" : " pp", true)];
+    }));
+  }
+  const weight = expanded.weights_pct[ticker], drawdownChange = delta.metrics.max_drawdown_pct;
+  const summary = [
+    node("h4", "", "Original portfolio vs. original + " + ticker),
+    node("p", "study-impact", `${ticker} weight ${number(weight, "%")} · Total return ${number(delta.metrics.total_return_pct, " pp", true)} · Maximum drawdown ${number(drawdownChange, " pp", true)}${drawdownChange > 0 ? " (deeper)" : drawdownChange < 0 ? " (shallower)" : ""}.`),
+  ];
+  if (weight === 0) summary.push(node("p", "study-note", `The optimizer assigned ${ticker} a 0% weight. The expanded equal-weight benchmark still includes it.`));
+  const details = [
+    node("p", "study-note", `Model estimates: ${period.estimation_start} to ${period.estimation_end}. Backtest: ${period.test_start} to ${period.test_end}.`),
+    node("p", "study-note", `${result.model.risk_label ? result.model.risk_label + " · " : ""}${execution.currency} ${Number(execution.initial_value).toLocaleString("en-US")} starting capital · ${execution.transaction_cost_bps} bps per trade · ${execution.rebalance === "daily" ? "daily rebalancing" : "buy and hold"} · risk aversion ${result.model.risk_aversion} · ${result.model.max_weight_pct}% cap per ETF.`),
+    performance("Portfolio performance", "metrics"),
+    node("p", "study-note", "Equal-weight benchmarks start at 25% per ETF across four ETFs and 20% per ETF across five."),
+    performance("Equal-weight benchmarks", "equal_weight_metrics"),
+    table("Initial portfolio weights", ["ETF", ...columns], expanded.tickers.map(symbol =>
+      [symbol, number(baseline.weights_pct[symbol] ?? 0, "%"), number(expanded.weights_pct[symbol], "%"),
+        number(delta.weights_pp[symbol], " pp", true)])),
+  ];
+  return {summary, details};
+}
+
 function createView(root) {
   const host = root.querySelector(".study-detail-host");
   const heading = host.querySelector(".study-window-title");
@@ -130,6 +170,152 @@ function createView(root) {
   const results = node("div", "study-results");
   panels.get("comparison").append(fields, results);
 
+  const modelPanel = panels.get("model_estimates");
+  const assetPage = modelPanel.querySelector('[data-model-page="asset"]');
+  const assetEl = selector => assetPage.querySelector(selector);
+  const assetTicker = assetEl('[name="assetTicker"]');
+  const objective = assetEl('[name="assetObjective"]');
+  const assetButtons = Object.fromEntries([...assetPage.querySelectorAll("[data-asset-action]")]
+    .map(el => [el.dataset.assetAction, el]));
+  let displayedExperiment = null;
+
+  function drawAsset() {
+    const draft = state.asset;
+    const candidates = model.assetCandidates || [];
+    const active = draft.open && candidates.length > 0;
+    for (const control of modelPanel.querySelectorAll("[data-model-view]")) {
+      control.setAttribute("aria-pressed", String((control.dataset.modelView === "asset") === Boolean(active)));
+    }
+    modelPanel.querySelector(".study-model-views").hidden = !candidates.length;
+    modelPanel.querySelector('[data-model-page="weights"]').hidden = Boolean(active);
+    assetPage.hidden = !active;
+    if (!candidates.length) return;
+    const selected = candidates.find(c => c.ticker === draft.ticker);
+    const proposed = model.assetSuggestion;
+    const result = model.assetExperiment;
+    const busy = Boolean(draft.pending || state.pending);
+    const canAsk = Boolean(model.assetAIAvailable);
+    const newProposal = proposed && proposed.requestId !== draft.dismissedProposal && !draft.pending && !draft.suggestError;
+    const suggested = newProposal && candidates.find(c => c.ticker === proposed.ticker);
+    const showResult = result && selected?.ticker === result.ticker && result.requestId !== draft.dismissedResult &&
+      !draft.compareError && draft.pending?.action !== "asset_compare";
+    assetTicker.value = selected?.ticker || "";
+    if (objective.value !== (draft.objective || "")) objective.value = draft.objective || "";
+    assetEl("details").open = Boolean(draft.askOpen);
+    assetEl("[data-asset-description]").textContent = selected ? [selected.asset_class, selected.exchange_market, selected.currency].filter(Boolean).join(" · ") : "";
+    assetEl("[data-asset-no-model]").hidden = canAsk;
+    assetTicker.disabled = busy;
+    objective.disabled = busy || !canAsk;
+    assetButtons.suggest.disabled = busy || !canAsk;
+    assetButtons.compare.disabled = busy || !selected;
+    assetButtons.choose.disabled = busy;
+    assetEl("[data-asset-proposal]").hidden = !suggested;
+    if (suggested) {
+      assetEl("[data-asset-suggested-name]").textContent = suggested.ticker + " · " + suggested.name;
+      assetEl("[data-asset-reason]").textContent = proposed.reason;
+    }
+    const suggestStatus = assetEl("[data-asset-suggest-status]");
+    suggestStatus.textContent = draft.pending?.action === "asset_suggest" ? "Requesting an ETF suggestion…" :
+      draft.suggestError || (newProposal && !suggested ? proposed.reason || "No candidate matched the research question." : "");
+    suggestStatus.toggleAttribute("data-error", Boolean(draft.suggestError));
+    const compareStatus = assetEl("[data-asset-compare-status]");
+    compareStatus.textContent = draft.pending?.action === "asset_compare" ? "Running both backtests…" : draft.compareError ||
+      (draft.stale && !showResult ? "The study settings changed. Compare portfolios again to refresh the results." :
+      result && selected && !showResult ? "Compare portfolios to see results for the selected ETF." : "");
+    compareStatus.toggleAttribute("data-error", Boolean(draft.compareError));
+    const resultId = showResult ? result.requestId : null;
+    if (displayedExperiment !== resultId) {
+      const content = resultId ? assetResultContent(result) : {summary:[], details:[]};
+      assetEl("[data-asset-summary]").replaceChildren(...content.summary);
+      assetEl("[data-asset-results]").replaceChildren(...content.details);
+      displayedExperiment = resultId;
+    }
+    assetButtons.explain.hidden = !resultId;
+    assetButtons.explain.disabled = busy || !canAsk;
+  }
+
+  function updateAsset() {
+    const draft = state.asset;
+    if (draft.revision != null && draft.revision !== (model.studyRevision ?? 0)) {
+      draft.stale = Boolean(draft.ticker || draft.pending);
+      draft.dismissedProposal = draft.lastProposal;
+      draft.dismissedResult = draft.lastResult;
+      draft.suggestError = draft.compareError = "";
+      draft.pending = null;
+    }
+    draft.revision = model.studyRevision ?? 0;
+    const reply = model.actionResult;
+    if (draft.pending && reply?.requestId === draft.pending.requestId && reply.action === draft.pending.action) {
+      const field = reply.action === "asset_suggest" ? "suggestError" : "compareError";
+      draft[field] = reply.error || "";
+      draft.pending = null;
+      if (!reply.error && reply.action === "asset_compare") draft.stale = false;
+    }
+    draft.lastResult = model.assetExperiment?.requestId;
+    draft.lastProposal = model.assetSuggestion?.requestId;
+    if (draft.ticker == null) draft.ticker = model.assetExperiment?.ticker || "";
+    assetTicker.replaceChildren(new Option("Choose an ETF", ""),
+      ...(model.assetCandidates || []).map(c => new Option(c.ticker + " · " + c.name, c.ticker)));
+    drawAsset();
+  }
+
+  function chooseAsset(ticker) {
+    state.asset.ticker = ticker;
+    state.asset.compareError = "";
+    state.asset.dismissedProposal = model.assetSuggestion?.requestId;
+    drawAsset();
+    publish();
+  }
+  assetTicker.onchange = () => chooseAsset(assetTicker.value);
+  objective.oninput = () => {
+    state.asset.objective = objective.value;
+    state.asset.dismissedProposal = model.assetSuggestion?.requestId;
+    state.asset.suggestError = "";
+    drawAsset();
+  };
+  assetEl("details").ontoggle = () => { state.asset.askOpen = assetEl("details").open; };
+  assetButtons.choose.onclick = () => {
+    if (model.assetSuggestion?.ticker) chooseAsset(model.assetSuggestion.ticker);
+    assetTicker.focus({preventScroll: true});
+  };
+  function requestAsset(action, fields) {
+    const draft = state.asset;
+    if (state.pending || draft.pending) return;
+    const requestId = globalThis.crypto?.randomUUID?.() || Date.now() + "-" + Math.random().toString(36).slice(2);
+    draft.pending = {action, requestId};
+    if (action === "asset_suggest") {
+      draft.dismissedProposal = model.assetSuggestion?.requestId;
+      draft.suggestError = "";
+    } else {
+      draft.dismissedResult = model.assetExperiment?.requestId;
+      draft.compareError = "";
+    }
+    drawAsset();
+    showRunState();
+    publish();
+    try {
+      dispatch("run", {action, requestId, contextKey: model.contextKey, studyRevision: model.studyRevision ?? 0, ...fields});
+    } catch {
+      draft.pending = null;
+      draft[action === "asset_suggest" ? "suggestError" : "compareError"] = "Could not send the request. Try again.";
+      drawAsset();
+      showRunState();
+    }
+  }
+  assetButtons.suggest.onclick = () => requestAsset("asset_suggest", {objective: objective.value.trim()});
+  assetButtons.compare.onclick = () => requestAsset("asset_compare", {ticker: assetTicker.value});
+  assetButtons.explain.onclick = () => {
+    if (displayedExperiment) document.dispatchEvent(new CustomEvent("explain-asset-experiment", {detail: {requestId: displayedExperiment}}));
+  };
+  for (const control of modelPanel.querySelectorAll("[data-model-view]")) {
+    control.onclick = () => {
+      state.asset.open = control.dataset.modelView === "asset";
+      drawAsset();
+      syncWindow();
+      publish();
+    };
+  }
+
   const forms = [...body.querySelectorAll("form[data-action]")];
   function showRunState() {
     for (const form of forms) {
@@ -140,7 +326,7 @@ function createView(root) {
       status.textContent = pending ? (action === "backtest" ? "Running backtest…" : "Calculating scenario…")
         : (result?.error || result?.message || "");
       status.toggleAttribute("data-error", Boolean(result?.error) && !pending);
-      form.querySelector("button").disabled = Boolean(state.pending);
+      form.querySelector("button").disabled = Boolean(state.pending || state.asset.pending);
       for (const input of form.querySelectorAll("[name]")) input.disabled = pending;
     }
   }
@@ -155,19 +341,21 @@ function createView(root) {
     };
     form.onsubmit = event => {
       event.preventDefault();
-      if (state.pending || !form.reportValidity()) return;
+      if (state.pending || state.asset.pending || !form.reportValidity()) return;
       const requestId = globalThis.crypto?.randomUUID?.() || Date.now() + "-" + Math.random().toString(36).slice(2);
       const request = {action, contextKey: model.contextKey, studyRevision: model.studyRevision ?? 0, requestId};
       for (const input of form.querySelectorAll("[name]")) request[input.name] =
         input.type === "number" ? input.valueAsNumber : input.value;
       state.pending = {action, requestId};
       showRunState();
+      drawAsset();
       try {
         dispatch("run", request);
       } catch {
         state.pending = null;
         state.replies[action] = {error: "Could not send the request. Try again."};
         showRunState();
+        drawAsset();
       }
     };
   }
@@ -197,7 +385,6 @@ function createView(root) {
           input.min = String(100 / Object.keys(model.modelBaseline.weightsPct).length);
       }
     }
-    showRunState();
   }
 
   function drawComparison() {
@@ -214,10 +401,15 @@ function createView(root) {
       {duration: 185, easing: "ease-out"});
   }
 
+  function visibleTool() {
+    return state.activeTool === "model_estimates" && !assetPage.hidden ? "asset_experiment" : state.activeTool;
+  }
   function publish() {
-    root.dataset.activeTool = state.activeTool;
+    root.dataset.activeTool = visibleTool();
     root.dataset.firstBand = state.firstBand;
     root.dataset.secondBand = state.secondBand;
+    if (visibleTool() === "asset_experiment" && displayedExperiment) root.dataset.experimentRequestId = displayedExperiment;
+    else delete root.dataset.experimentRequestId;
     if (model.modelScenario?.requestId) root.dataset.modelRequestId = model.modelScenario.requestId;
     else delete root.dataset.modelRequestId;
     document.dispatchEvent(new CustomEvent("study-tools-change"));
@@ -229,7 +421,7 @@ function createView(root) {
     host.hidden = !active;
     if (active) {
       heading.textContent = titles[active];
-      host.dataset.assistantRegion = active;
+      host.dataset.assistantRegion = visibleTool();
     } else {
       delete host.dataset.assistantRegion;
     }
@@ -303,6 +495,8 @@ function createView(root) {
     const changed = signature !== next || state !== selection;
     const completed = selection.pending?.requestId && selection.pending.requestId === nextModel.actionResult?.requestId
       ? selection.pending.action : null;
+    const assetCompleted = selection.asset?.pending?.action === "asset_compare" &&
+      selection.asset.pending.requestId === nextModel.actionResult?.requestId && !nextModel.actionResult.error;
     signature = next;
     model = nextModel;
     state = selection;
@@ -320,6 +514,8 @@ function createView(root) {
       }
       drawComparison();
       syncForms();
+      updateAsset();
+      showRunState();
       const capital = model.backtestSettings;
       panels.get("assumptions").querySelector(".study-run-results").replaceChildren(
         ...(capital ? [table("Capital after trading costs (" + capital.currency + ")",
@@ -328,13 +524,17 @@ function createView(root) {
           (model.metrics || []).map(row => [row.label, row.portfolio, row.benchmark])),
         node("p", "study-note", model.assumptions));
       panels.get("model_estimates").querySelector(".study-run-results").replaceChildren(...scenarioContent(model));
-      if (completed && !model.actionResult.error) {
+      if (["backtest", "model"].includes(completed) && !model.actionResult.error) {
         const panel = panels.get(completed === "backtest" ? "assumptions" : "model_estimates");
         revealResults(panel.querySelector(".study-run-results"));
       }
     }
     syncWindow();
     publish();
+    if (assetCompleted && visibleTool() === "asset_experiment" && displayedExperiment) {
+      const sidebar = root.closest(".wb-side-scroll");
+      if (sidebar?.clientHeight) sidebar.scrollTop += assetEl("[data-asset-summary]").getBoundingClientRect().top - sidebar.getBoundingClientRect().top - 7;
+    }
   }
   function disconnect() {
     stopSwitch();
@@ -357,11 +557,16 @@ export default function render({parentElement, data, setTriggerValue}) {
   const context = JSON.stringify([data.contextKey, data.activeBand]);
   let state = window[memoryKey];
   if (!state || state.context !== context) {
-    state = {context, activeTool: "", firstBand: data.activeBand || "", secondBand: ""};
+    const previousAsset = state?.asset;
+    const preserveAsset = previousAsset?.open && state.activeTool === "model_estimates";
+    state = {context, activeTool: preserveAsset ? "model_estimates" : "", firstBand: data.activeBand || "", secondBand: "",
+      asset: preserveAsset ? {open:true, ticker:previousAsset.ticker, stale:true,
+        dismissedResult:previousAsset.lastResult, dismissedProposal:previousAsset.lastProposal} : {}};
     window[memoryKey] = state;
   }
   state.drafts ||= {};
   state.replies ||= {};
+  state.asset ||= {};
   root[controllerKey] ||= createView(root);
   root[controllerKey].update(data, state, setTriggerValue);
   return () => { root[controllerKey].disconnect(); root.remove(); };

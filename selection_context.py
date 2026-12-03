@@ -20,13 +20,27 @@ REGIONS = {
     "recent_prices_panel": "Recent closes", "current_overview": "Current allocation method",
     "current_holdings": "Current ETF weights",
     "study_header": "Portfolio profile", "market_focus_panel": "ETF snapshot",
+    "asset_experiment": "ETF universe experiment",
 }
 TAB_REGIONS = {
     "Overview": ("study_header", "metrics", "performance", "holdings", "learning_portrait"),
     "Market data": ("market_chart", "market_focus_panel", "market_stats", "recent_prices_panel"),
     "Current allocation": ("current_overview", "current_holdings"),
 }
-STUDY_REGIONS = ("comparison", "assumptions", "model_estimates")
+STUDY_REGIONS = ("comparison", "assumptions", "model_estimates", "asset_experiment")
+
+
+def experiment_snapshot(state, request_id):
+    """Resolve the visible completed run, using only the server's calculation."""
+    result = state.get("asset_experiment")
+    if (not isinstance(request_id, str) or not request_id.strip() or not isinstance(result, dict)
+            or result.get("requestId") != request_id or result.get("error")):
+        raise ValueError("This experiment is no longer current. Run the comparison again before explaining it.")
+    keys = ("requestId", "ticker", "candidate", "period", "model", "execution", "baseline", "expanded", "delta")
+    if not all(key in result for key in keys):
+        raise ValueError("Run the ETF experiment before requesting an explanation.")
+    # The workbench or its callers may retain the attachment after a new run.
+    return json.loads(json.dumps({key: result[key] for key in keys}, allow_nan=False))
 
 
 def current_snapshot_key(state):
@@ -145,7 +159,11 @@ def selection_facts(payload, state, preview=None):
         return None, tab
     blocks = {}
     for key in regions or available:
-        block = region_data(key, state, payload.get("xRanges", {}).get(key), preview)
+        if key == "asset_experiment":
+            run_id = tools.get("experimentRequestId")
+            block = experiment_snapshot(state, run_id) if run_id else {"status": "No completed comparison is visible."}
+        else:
+            block = region_data(key, state, payload.get("xRanges", {}).get(key), preview)
         excerpt = payload.get("excerpts", {}).get(key, [])
         if isinstance(excerpt, list) and excerpt and key in regions:
             block = {**block, "visible_labels": [part[:120] for part in excerpt[:8] if isinstance(part, str)]}
@@ -177,13 +195,15 @@ def image_selection_facts(selections, count, state, presets):
         tools = item.get("studyTools") or {}
         old_scenario = ("model_estimates" in regions and
                         tools.get("modelRequestId") != (state.get("model_scenario") or {}).get("requestId"))
+        old_experiment = ("asset_experiment" in regions and
+                          tools.get("experimentRequestId") != (state.get("asset_experiment") or {}).get("requestId"))
         old_budget = (any(key in regions for key in ("current_overview", "current_holdings")) and
                       item.get("currentPlanKey") != current_snapshot_key(state))
         captured = item.get("moduleVersions") or {}
         catalog = state.get("workbench_catalog", [])
         shown = {entry["region"]: entry.get("version") for entry in catalog}
         old_module = any(key in captured and captured[key] != shown.get(key) for key in regions)
-        if item.get("contextKey") != state.get("insight_context") or old_scenario or old_budget or old_module:
+        if item.get("contextKey") != state.get("insight_context") or old_scenario or old_experiment or old_budget or old_module:
             entry["snapshot"] = "Earlier dashboard state. Read the figures from this image."
             entry["sections"] = [REGIONS[key] for key in regions]
         elif regions:

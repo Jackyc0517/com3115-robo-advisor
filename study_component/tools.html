@@ -29,20 +29,50 @@
           <div class="study-run-results"></div>
         </section>
         <section class="study-content" data-panel="model_estimates" hidden>
-          <form class="study-run-form" data-action="model">
-            <p class="study-note">Test a different allocation on the same estimation period. Your applied portfolio stays in place.</p>
-            <div class="study-fields">
-              <label class="study-field">Risk aversion
-                <input type="number" name="riskAversion" inputmode="decimal" min="0.01" step="any" required>
+          <div class="study-model-views" role="group" aria-label="Allocation experiments">
+            <button type="button" data-model-view="weights" aria-pressed="true">Tune weights</button>
+            <button type="button" data-model-view="asset" aria-pressed="false">Add an ETF</button>
+          </div>
+          <div data-model-page="weights">
+            <form class="study-run-form" data-action="model">
+              <p class="study-note">Test a different allocation on the same estimation period. Your applied portfolio stays in place.</p>
+              <div class="study-fields">
+                <label class="study-field">Risk aversion
+                  <input type="number" name="riskAversion" inputmode="decimal" min="0.01" step="any" required>
+                </label>
+                <label class="study-field">Maximum weight per ETF (%)
+                  <input type="number" name="maxWeightPct" inputmode="decimal" min="25" max="100" step="any" required>
+                </label>
+              </div>
+              <button class="study-run" type="submit">Run scenario</button>
+              <p class="study-run-status" role="status" aria-live="polite"></p>
+            </form>
+            <div class="study-run-results"></div>
+          </div>
+          <div data-model-page="asset" hidden>
+            <p class="study-note">Compare the original four ETFs with a fifth using your applied risk profile and backtest settings. Each portfolio has its own equal-weight benchmark.</p>
+            <label class="study-field">ETF to add<select name="assetTicker"></select></label>
+            <p class="study-note" data-asset-description></p>
+            <p class="study-note" data-asset-no-model hidden>Configure a model in Model settings to use AI. You can select and compare an ETF here.</p>
+            <details class="study-asset-ask">
+              <summary>Ask AI to suggest one</summary>
+              <label class="study-field">Research question (optional)
+                <input name="assetObjective" type="text" maxlength="300" placeholder="Explore inflation exposure">
               </label>
-              <label class="study-field">Maximum weight per ETF (%)
-                <input type="number" name="maxWeightPct" inputmode="decimal" min="25" max="100" step="any" required>
-              </label>
-            </div>
-            <button class="study-run" type="submit">Run scenario</button>
-            <p class="study-run-status" role="status" aria-live="polite"></p>
-          </form>
-          <div class="study-run-results"></div>
+              <button class="study-secondary" type="button" data-asset-action="suggest">Suggest an ETF</button>
+              <p class="study-run-status" role="status" data-asset-suggest-status></p>
+              <div data-asset-proposal hidden>
+                <strong data-asset-suggested-name></strong>
+                <p class="study-note" data-asset-reason></p>
+                <button type="button" class="study-secondary" data-asset-action="choose">Use this ETF</button>
+              </div>
+            </details>
+            <button class="study-run" type="button" data-asset-action="compare">Compare portfolios</button>
+            <p class="study-run-status" role="status" data-asset-compare-status></p>
+            <div data-asset-summary></div>
+            <button class="study-secondary" type="button" data-asset-action="explain" hidden>Explain this comparison</button>
+            <div class="study-results" data-asset-results></div>
+          </div>
         </section>
       </div>
     </div>

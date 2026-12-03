@@ -9,6 +9,8 @@ import pandas as pd
 import streamlit as st
 
 import data
+from asset_experiment import CANDIDATES, run_asset_experiment
+from asset_experiment_ai import suggest_asset_candidate
 from assistant_settings import ask_in_session, configure_provider, provider_view
 from dashboard_components import mount_dashboard_motion
 from floating_assistant import render_assistant
@@ -206,6 +208,11 @@ def close_editor():
     st.session_state.profile_open = False
 
 
+def clear_asset_experiment():
+    st.session_state.pop("asset_experiment", None)
+    st.session_state.pop("asset_suggestion", None)
+
+
 def apply_profile(profile, answers, requested_portrait=False):
     if "historical" in st.session_state:
         cached = st.session_state.get("tool_presets", {}).get(profile["band"]) if not answers else None
@@ -216,6 +223,7 @@ def apply_profile(profile, answers, requested_portrait=False):
     st.session_state.pop("current_result", None)
     st.session_state.pop("model_scenario", None)
     st.session_state.pop("study_action_result", None)
+    clear_asset_experiment()
     apply_portrait(profile, answers, requested_portrait)
 
 
@@ -281,6 +289,7 @@ def load_dashboard():
             st.session_state.update(historical=prices, result=result)
             st.session_state.pop("tool_presets", None)
             st.session_state.pop("model_scenario", None)
+            clear_asset_experiment()
     except (ValueError, RuntimeError, TypeError) as error:
         st.session_state.historical_error = str(error)
     else:
@@ -436,6 +445,7 @@ def run_study_tool():
                     backtest = run_backtest(prices, allocation["weights"], settings)
                 state.update(result=(profile, allocation, backtest), study_settings=settings,
                              tool_presets=presets, study_revision=revision + 1)
+                clear_asset_experiment()
             reply["message"] = "Backtest applied to the dashboard."
         elif action == "model":
             scenario = {**profile, "risk_aversion": form_number(request.get("riskAversion"), "risk aversion", 0.01),
@@ -444,6 +454,26 @@ def run_study_tool():
             estimate = optimize_portfolio(state.historical.loc[:ESTIMATION_END], scenario)
             state.model_scenario = {**model_summary(scenario, estimate), "requestId": request_id}
             reply["message"] = "Scenario calculated."
+        elif action == "asset_suggest":
+            state.pop("asset_suggestion", None)
+            objective = request.get("objective", "")
+            if not isinstance(objective, str) or len(objective) > 300:
+                raise ValueError("Keep the research question within 300 characters.")
+            question = objective.strip() or (
+                "Which candidate would introduce a different exposure to this mix of "
+                "US and international equities and nominal US Treasuries?"
+            )
+            suggestion = suggest_asset_candidate(question, CANDIDATES)
+            state.asset_suggestion = {**suggestion, "requestId": request_id}
+        elif action == "asset_compare":
+            state.pop("asset_experiment", None)
+            ticker = request.get("ticker")
+            if not isinstance(ticker, str) or ticker not in CANDIDATES:
+                raise ValueError("Choose an ETF from the candidate list.")
+            prices = market_prices((ticker,), START, END_EXCLUSIVE)
+            experiment = run_asset_experiment(state.historical, prices, ticker, profile,
+                                              state.get("study_settings", BACKTEST_SETTINGS))
+            state.asset_experiment = {**experiment, "requestId": request_id, "ticker": ticker}
         else:
             raise ValueError("Choose a study tool.")
     except (RuntimeError, ValueError) as error:
@@ -459,7 +489,9 @@ def study_dock():
         state.tool_presets = study_presets(state.historical, state.get("study_settings", BACKTEST_SETTINGS))
     content = workspace_data(state.result, state.tool_presets, study_context())
     content.update(studyRevision=state.get("study_revision", 0), actionResult=state.get("study_action_result"),
-                   modelScenario=state.get("model_scenario"))
+                   modelScenario=state.get("model_scenario"), assetCandidates=list(CANDIDATES.values()),
+                   assetExperiment=state.get("asset_experiment"), assetSuggestion=state.get("asset_suggestion"),
+                   assetAIAvailable=provider_view(state)["active"]["configured"])
     render_workspace(content, run_study_tool)
 
 
