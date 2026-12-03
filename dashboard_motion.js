@@ -49,13 +49,26 @@ function slideTabs(list) {
 
 function presetTransitions() {
   let stop = () => {};
+  // A risk transition is meaningful only while the same instruments are on screen.
+  const universeInputs = ".st-key-asset_universe_choice, .st-key-comparison_benchmarks, .st-key-use_etf_suggestion, .st-key-retry_comparison";
+  function universe(panel) {
+    const ticker = panel.querySelector(".st-key-asset_universe_choice input:checked")?.value;
+    const benchmarks = panel.querySelector(".st-key-comparison_benchmarks input")?.checked;
+    return [ticker, Boolean(benchmarks)].join("|");
+  }
+  function cancelUniverseTransition(event) {
+    if (event.target.closest(universeInputs)) stop();
+  }
   function click(event) {
     const button = event.target.closest(".st-key-preset_strip button");
-    if (!button || reduced()) return;
+    if (!button) { cancelUniverseTransition(event); return; }
     const key = [...button.closest("[class*=st-key-preset_]:not(.st-key-preset_strip)").classList]
       .find(name => name.startsWith("st-key-preset_")).slice("st-key-preset_".length);
     const startingBand = document.querySelector(bandTitle)?.dataset.riskBand;
-    if (!startingBand || key === startingBand) return;
+    if (!startingBand || key === startingBand || reduced()) { stop(); return; }
+    const panel = button.closest("[role=tabpanel]");
+    if (!panel) { stop(); return; }
+    const startUniverse = universe(panel);
 
     const numbers = [...document.querySelectorAll(numberFields)].map(el => ({
       from: parseFloat(el.dataset.motionValue || el.textContent), original: el.textContent.trim()
@@ -71,7 +84,12 @@ function presetTransitions() {
     let repaint, countFrame;
     function count(now) {
       let moving = false;
-      for (const {el, from, to, decimals, time} of fields.values()) {
+      for (const [index, {el, from, to, text, decimals, time}] of fields) {
+        if (!el.isConnected || el.textContent.trim() !== text) {
+          delete el.dataset.motionValue;
+          fields.delete(index);
+          continue;
+        }
         const progress = Math.min(Math.max(0, now - time) / 460, 1);
         if (progress === 1 || reduced()) delete el.dataset.motionValue;
         else {
@@ -82,7 +100,8 @@ function presetTransitions() {
       if (moving) countFrame = requestAnimationFrame(count);
     }
     function paint() {
-      if (document.querySelector(bandTitle)?.dataset.riskBand !== key || reduced()) return;
+      if (universe(panel) !== startUniverse || reduced()) { stop(); return; }
+      if (document.querySelector(bandTitle)?.dataset.riskBand !== key) return;
       // Streamlit commits the metrics, holdings and Vega views at different times.
       const elements = [...document.querySelectorAll(numberFields)];
       if (elements.length === numbers.length) elements.forEach((el, i) => {
@@ -92,7 +111,8 @@ function presetTransitions() {
         if (el === last?.el && to === last.to) return;
         const decimals = text.split(".")[1]?.replace("%", "").length || 0;
         const time = last?.to === to ? last.time : performance.now();
-        fields.set(i, {el, from, to, decimals, time});
+        if (last && last.el !== el) delete last.el.dataset.motionValue;
+        fields.set(i, {el, from, to, text, decimals, time});
       });
       cancelAnimationFrame(countFrame);
       count(performance.now());
@@ -127,7 +147,7 @@ function presetTransitions() {
     const observer = new MutationObserver(() => {
       if (!repaint) repaint = requestAnimationFrame(() => { repaint = 0; paint(); });
     });
-    observer.observe(button.closest("[role=tabpanel]"), {subtree:true, childList:true, characterData:true,
+    observer.observe(panel, {subtree:true, childList:true, characterData:true,
       attributes:true, attributeFilter:["d", "data-risk-band"]});
     const expiry = setTimeout(() => stop(), 5000);
     stop = () => {
@@ -141,7 +161,12 @@ function presetTransitions() {
     };
   }
   document.addEventListener("click", click, true);
-  return () => { document.removeEventListener("click", click, true); stop(); };
+  document.addEventListener("change", cancelUniverseTransition, true);
+  return () => {
+    document.removeEventListener("click", click, true);
+    document.removeEventListener("change", cancelUniverseTransition, true);
+    stop();
+  };
 }
 
 export default function render() {

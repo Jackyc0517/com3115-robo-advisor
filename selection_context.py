@@ -5,7 +5,7 @@ import json
 import pandas as pd
 
 import data
-from config import BACKTEST_SETTINGS, CURRENCY, ESTIMATION_END
+from config import BACKTEST_SETTINGS, CURRENCY, ESTIMATION_END, TICKERS
 from current_allocation import current_plan
 from portfolio_comparison import profile_facts
 from study_workspace import selected_comparison
@@ -20,17 +20,49 @@ REGIONS = {
     "recent_prices_panel": "Recent closes", "current_overview": "Current allocation method",
     "current_holdings": "Current ETF weights",
     "study_header": "Portfolio profile", "market_focus_panel": "ETF snapshot",
+    "asset_experiment": "ETF universe experiment",
 }
 TAB_REGIONS = {
-    "Overview": ("study_header", "metrics", "performance", "holdings", "learning_portrait"),
+    "Overview": ("study_header", "metrics", "performance", "holdings", "learning_portrait", "asset_experiment"),
     "Market data": ("market_chart", "market_focus_panel", "market_stats", "recent_prices_panel"),
     "Current allocation": ("current_overview", "current_holdings"),
 }
 STUDY_REGIONS = ("comparison", "assumptions", "model_estimates")
 
 
+def experiment_snapshot(state, request_id):
+    """Resolve the visible completed run, using only the server's calculation."""
+    result = state.get("asset_experiment")
+    if (not isinstance(request_id, str) or not request_id.strip() or not isinstance(result, dict)
+            or result.get("requestId") != request_id or result.get("error")):
+        raise ValueError("This experiment is no longer current. Run the comparison again before explaining it.")
+    keys = ("requestId", "ticker", "candidate", "period", "model", "execution", "baseline", "expanded", "delta")
+    if not all(key in result for key in keys):
+        raise ValueError("Run the ETF experiment before requesting an explanation.")
+    # The workbench or its callers may retain the attachment after a new run.
+    return json.loads(json.dumps({key: result[key] for key in keys}, allow_nan=False))
+
+
 def current_snapshot_key(state):
     return [state.get("current_capital"), state.get("current_result", {}).get("metadata", {}).get("retrieved_at")]
+
+
+def displayed_prices(state):
+    if state.get("asset_experiment"):
+        return state["asset_experiment_prices"]
+    return state.get("historical")
+
+
+def displayed_curves(state):
+    run = state.get("asset_experiment")
+    if run:
+        labels = {"baseline": "Original", "expanded": "With " + run["ticker"]}
+        if state.get("comparison_benchmarks"):
+            labels.update(baseline_equal_weight="Original equal weight",
+                          expanded_equal_weight=run["ticker"] + " set equal weight")
+        return state["asset_experiment_curves"][list(labels)].rename(columns=labels)
+    backtest = state["result"][2]
+    return pd.DataFrame({"Portfolio": backtest["equity_curve"], "Equal weight": backtest["benchmark_equity_curve"]})
 
 
 def chart_summary(frame, bounds=None):
@@ -57,11 +89,36 @@ def chart_summary(frame, bounds=None):
 
 
 def region_data(key, state, bounds, preview=None):
-    prices = state.get("historical")
+    run = state.get("asset_experiment")
+    tickers = list(run["expanded"]["tickers"]) if run else list(TICKERS)
+    if run and key in ("metrics", "performance", "holdings", "asset_experiment"):
+        base, expanded = run["baseline"], run["expanded"]
+        scope = {"experiment_request_id": run["requestId"], "original_tickers": list(base["tickers"]),
+                 "expanded_tickers": tickers, "period": dict(run["period"])}
+        if key == "asset_experiment":
+            return experiment_snapshot(state, run["requestId"])
+        if key == "performance":
+            return {**scope, "account_values": chart_summary(displayed_curves(state), bounds)}
+        if key == "holdings":
+            fields = ("weights_pct", "opening_value_usd", "opening_holdings_usd")
+            original = {field: base[field] for field in fields}
+            for field in ("weights_pct", "opening_holdings_usd"):
+                original[field] = {ticker: base[field].get(ticker, 0.0) for ticker in tickers}
+            return {**scope, "starting_capital_usd": run["execution"]["initial_value"],
+                    "original": original,
+                    "expanded": {field: expanded[field] for field in fields},
+                    "change_in_weight_pp": run["delta"]["weights_pp"]}
+        return {**scope, "original_return_pct": base["metrics"]["total_return_pct"],
+                "expanded_return_pct": expanded["metrics"]["total_return_pct"],
+                "original_maximum_drawdown_pct": base["metrics"]["max_drawdown_pct"],
+                "expanded_maximum_drawdown_pct": expanded["metrics"]["max_drawdown_pct"],
+                "expanded_minus_original_pp": {key: run["delta"]["metrics"][key]
+                                               for key in ("total_return_pct", "max_drawdown_pct")}}
+    prices = displayed_prices(state)
     if key == "study_header" and "result" in state:
         profile = state["result"][0]
         return {"risk_profile": profile["label"], "risk_aversion": profile["risk_aversion"],
-                "maximum_etf_weight_pct": profile["max_weight"] * 100}
+                "maximum_etf_weight_pct": profile["max_weight"] * 100, "displayed_universe": tickers}
     if key == "learning_portrait":
         portrait = state.get("profile_portrait")
         if not portrait:
@@ -73,7 +130,7 @@ def region_data(key, state, bounds, preview=None):
     if key == "recent_prices_panel":
         recent = state.get("recent")
         if recent is None:
-            return {"status": "Use Check recent closes to load this table."}
+            return {"status": "Use Check recent closes to load this table.", "universe_tickers": tickers}
         rows = recent.tail(5).copy()
         rows.index = rows.index.strftime("%Y-%m-%d")
         return {"currency": CURRENCY, "adjusted_closes": rows.round(2).to_dict("index")}
@@ -82,14 +139,16 @@ def region_data(key, state, bounds, preview=None):
         capital = state.get("current_capital", state.get("study_settings", BACKTEST_SETTINGS)["initial_value"])
         if current is None:
             return {"method": "Three years of adjusted daily closes.", "status": "Current weights have not been calculated.",
-                    "capital": capital, "currency": CURRENCY}
+                    "capital": capital, "currency": CURRENCY, "universe_tickers": tickers}
         return current_plan(current, capital)
     if prices is None:
         return {"status": "The historical study is unavailable."}
     if key == "market_chart":
-        return {"adjusted_close": chart_summary(prices, bounds), "provider": prices.attrs["provider"]}
+        return {"adjusted_close": chart_summary(prices, bounds), "universe_tickers": list(prices.columns),
+                "provider": prices.attrs.get("provider", state["historical"].attrs.get("provider"))}
     if key == "market_focus_panel":
-        return market_brief_facts(prices, state.get("market_focus", prices.columns[0]))
+        ticker = state.get("market_focus")
+        return market_brief_facts(prices, ticker if ticker in prices.columns else prices.columns[0])
     if key == "market_stats":
         sample = prices.loc[:ESTIMATION_END]
         snapshot = data.summarize_prices(sample)
@@ -101,8 +160,7 @@ def region_data(key, state, bounds, preview=None):
     if key == "comparison":
         return preview or {"status": "Choose two profiles in Compare risk profiles."}
     if key == "performance":
-        curves = pd.DataFrame({"Portfolio": backtest["equity_curve"], "Equal weight": backtest["benchmark_equity_curve"]})
-        return {"account_values": chart_summary(curves, bounds)}
+        return {"account_values": chart_summary(displayed_curves(state), bounds)}
     if key == "holdings":
         opening = float(backtest["equity_curve"].iloc[0])
         return {"initial_weights_pct": profile_facts(state["result"])["initial_weights_pct"],
@@ -139,7 +197,9 @@ def selection_facts(payload, state, preview=None):
     tools = payload.get("studyTools")
     requested = tools.get("activeTool") if isinstance(tools, dict) else None
     active = requested if requested in STUDY_REGIONS and "result" in state else None
-    available = (*TAB_REGIONS[tab], active) if active else TAB_REGIONS[tab]
+    available = [key for key in TAB_REGIONS[tab] if key != "asset_experiment" or state.get("asset_experiment")]
+    if active:
+        available.append(active)
     regions = [key for key in available if key in payload.get("regions", [])]
     if not regions and tab == "Overview":
         return None, tab
@@ -177,13 +237,18 @@ def image_selection_facts(selections, count, state, presets):
         tools = item.get("studyTools") or {}
         old_scenario = ("model_estimates" in regions and
                         tools.get("modelRequestId") != (state.get("model_scenario") or {}).get("requestId"))
+        run_id = (state.get("asset_experiment") or {}).get("requestId")
+        if "experimentRequestId" in item:
+            old_experiment = item["experimentRequestId"] != run_id
+        else:
+            old_experiment = "asset_experiment" in regions and tools.get("experimentRequestId") != run_id
         old_budget = (any(key in regions for key in ("current_overview", "current_holdings")) and
                       item.get("currentPlanKey") != current_snapshot_key(state))
         captured = item.get("moduleVersions") or {}
         catalog = state.get("workbench_catalog", [])
         shown = {entry["region"]: entry.get("version") for entry in catalog}
         old_module = any(key in captured and captured[key] != shown.get(key) for key in regions)
-        if item.get("contextKey") != state.get("insight_context") or old_scenario or old_budget or old_module:
+        if item.get("contextKey") != state.get("insight_context") or old_scenario or old_experiment or old_budget or old_module:
             entry["snapshot"] = "Earlier dashboard state. Read the figures from this image."
             entry["sections"] = [REGIONS[key] for key in regions]
         elif regions:

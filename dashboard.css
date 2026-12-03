@@ -86,6 +86,21 @@ button:focus-visible, summary:focus-visible {outline: 3px solid #957039; outline
 }
 .study-title p {margin: .5rem 0 0; font-size: .95rem; color: #465b4f; line-height: 1.5;}
 .profile-name {font-weight: 650; color: var(--ink);}
+.st-key-universe_comparison {
+  gap: .45rem; padding: .65rem 0 .85rem; border-block: 1px solid var(--line);
+}
+.st-key-universe_comparison [role="radiogroup"] {display: flex; flex-wrap: wrap; gap: .24rem .5rem;}
+.st-key-universe_comparison [role="radiogroup"] label {
+  margin: 0; padding: .28rem .62rem; border: 1px solid transparent; border-radius: .4rem;
+}
+.st-key-universe_comparison [role="radiogroup"] label:has(input:checked) {
+  color: var(--dark); background: #e0e9d9; border-color: #afc1ae;
+}
+.st-key-universe_comparison [role="radiogroup"] label:has(input:focus-visible) {outline: 2px solid var(--green);}
+.universe-status {display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem;
+  color: var(--muted); font: .85rem/1.45 var(--body);}
+.universe-status button {border: 0; padding: .2rem 0; background: transparent; cursor: pointer;
+  color: var(--green); font: inherit; text-decoration: underline; text-underline-offset: .16rem;}
 .profile-divider {color: #89998a; padding: 0 .6rem;}
 .st-key-preset_strip {margin-left: auto; max-width: 29rem; gap: .26rem;}
 .st-key-preset_strip .preset-label {
@@ -104,6 +119,7 @@ button:focus-visible, summary:focus-visible {outline: 3px solid #957039; outline
 .st-key-metrics [data-testid="stColumn"]:first-child {padding-left: 0; border-left: none;}
 .st-key-metrics [data-testid="stColumn"]:last-child {padding-right: 0;}
 .st-key-metrics [data-testid="stMetric"] {gap: .1rem;}
+.st-key-metrics [data-testid="stCaptionContainer"] p {color: #d5e2d6; font-variant-numeric: tabular-nums;}
 .st-key-metrics [data-testid="stMetricLabel"] {height: auto; min-height: 1.15rem;}
 .st-key-metrics [data-testid="stMetricLabel"] p {color: #d5e2d6; font-size: .83rem; font-weight: 500; margin: 0;}
 .st-key-metrics [data-testid="stMetricValue"] {

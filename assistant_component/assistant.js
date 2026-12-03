@@ -10,11 +10,11 @@ const excluded = [
 function activeTab() {
   return document.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() || "";
 }
-function regionsOnPage(labels) {
+function regionsOnPage(labels, domKeys) {
   const visible = [];
   for (const id of Object.keys(labels)) {
     const escaped = CSS.escape(id);
-    const selector = '.st-key-' + escaped + ',.st-key-assistant_region_' + escaped + ',[data-assistant-region="' + escaped + '"]';
+    const selector = '.st-key-' + CSS.escape(domKeys[id] || id) + ',.st-key-assistant_region_' + escaped + ',[data-assistant-region="' + escaped + '"]';
     for (const el of document.querySelectorAll(selector)) {
       if (el.closest('[role="dialog"]:not([aria-modal=false]),[data-testid="stDialog"],[hidden],[inert],[aria-hidden=true],.pda') || !el.getClientRects().length) continue;
       const rect = el.getBoundingClientRect();
@@ -66,11 +66,11 @@ function selectedText(el, area) {
   }
   return notes;
 }
-function capture(labels, area) {
+function capture(labels, area, domKeys) {
   const scope = {regions: [], excerpts: {}, xRanges: {}, tab: activeTab()};
   const tool = document.querySelector(".study-detail-host[data-assistant-region]:not([hidden])");
   const cover = tool?.getBoundingClientRect();
-  for (const {id, el, rect} of regionsOnPage(labels)) {
+  for (const {id, el, rect} of regionsOnPage(labels, domKeys)) {
     if (!intersects(area, rect) || scope.regions.includes(id)) continue;
     if (cover && !tool.contains(el) && Math.max(rect.left, area.left) >= cover.left
         && Math.min(rect.right, area.right) <= cover.right && Math.max(rect.top, area.top) >= cover.top
@@ -169,8 +169,9 @@ function starterQuestion(scope, currentReady) {
   if (ids.length > 1) return "How do the selected figures relate to each other?";
   if (ids.length) {
     const prompts = {
-      holdings: "How is this portfolio split across the four ETFs?",
-      market_chart: "How did the four ETF prices change over this period?",
+      holdings: "How do the displayed ETF weights compare?",
+      market_chart: "How did the displayed ETF prices change over this period?",
+      asset_experiment: "How do the original and expanded ETF universes compare?",
       market_stats: "What do these volatility and correlation figures tell me?",
       comparison: "How do the two selected portfolios differ?",
       current_holdings: "How should I read these latest estimated weights?",
@@ -404,6 +405,8 @@ export default function render({parentElement, data, setTriggerValue}) {
   if (!template) return;
   const model = data || {};
   const labels = model.regions || {};
+  const domKeys = Object.fromEntries((model.regionCatalog || []).filter(entry => entry.domKey)
+    .map(entry => [entry.region, entry.domKey]));
   const wb = model.workbench || {};
   const state = window[assistantStateKey] ||= {draft: "", scope: null};
   state.opened ??= true;
@@ -747,7 +750,7 @@ export default function render({parentElement, data, setTriggerValue}) {
       if (ids.length === 1 && ids[0] === studySelection().activeTool) state.scope.tab = tab;
       else state.scope = null;
     }
-    const ids = [...new Set(regionsOnPage(labels).map(item => item.id))];
+    const ids = [...new Set(regionsOnPage(labels, domKeys).map(item => item.id))];
     if (state.scope?.regions.some(id => !ids.includes(id))) state.scope = null;
     select.replaceChildren(new Option("Choose section", ""));
     for (const id of ids) select.add(new Option(labels[id], id));
@@ -918,10 +921,11 @@ export default function render({parentElement, data, setTriggerValue}) {
     start = null;
     b.width = b.right - b.left; b.height = b.bottom - b.top;
     if (b.width < 8 || b.height < 8) { finishPick("Drag a larger rectangle around the area you want to select."); return; }
-    const selected = capture(labels, b);
+    const selected = capture(labels, b, domKeys);
     if (!selected.regions.length) { finishPick("No dashboard section here. Try a chart or a figure."); return; }
     const scene = selectionScene(selected);
     const imageSelection = {...selected, studyTools: studySelection(), contextKey: model.contextKey,
+      experimentRequestId: model.regionCatalog?.find(entry => entry.region === "asset_experiment")?.facts.requestId || null,
       currentPlanKey: model.currentPlanKey, moduleVersions: Object.fromEntries((model.regionCatalog || [])
         .filter(entry => entry.tab === selected.tab && selected.regions.includes(entry.region))
         .map(entry => [entry.region, entry.version]))};
@@ -950,8 +954,8 @@ export default function render({parentElement, data, setTriggerValue}) {
       if (!send.disabled) $(".pda-form").requestSubmit();
     }
   };
-  function sendQuestion(explicit, preset, followupTurnId) {
-    if (state.pending || !synced || state.attachments.some(item => !item.src)) return;
+  function sendQuestion(explicit, preset, followupTurnId, experimentRequestId) {
+    if (state.pending || !synced || (!explicit && state.attachments.some(item => !item.src))) return;
     const modules = explicit ? [] : modulePicker?.getSelected() || [];
     const text = explicit || question.value.trim() || (state.attachments.length ? imageQuestion : state.chart ? "Explain this chart." : modules.length ? "Explain the selected dashboard modules." : "");
     if (!text) return;
@@ -964,8 +968,31 @@ export default function render({parentElement, data, setTriggerValue}) {
     if (!explicit && state.chart) payload.chart = state.chart;
     if (preset) payload.preset = preset;
     if (followupTurnId) payload.followupTurnId = followupTurnId;
+    if (experimentRequestId) payload.experimentRequestId = experimentRequestId;
     dispatch("send",payload);
   }
+  function experimentAction(event) {
+    const control = event.target.closest?.("[data-configure-experiment-ai],[data-explain-asset-experiment]");
+    if (!control || control.disabled) return;
+    enableMotion();
+    if (control.hasAttribute("data-configure-experiment-ai")) {
+      state.mobileView = "chat"; open(true,false); layout();
+      if (state.settingsDraft) settingsView(true);
+      else settings.start();
+      return;
+    }
+    const requestId = control.dataset.explainAssetExperiment;
+    if (!requestId) return;
+    if (state.settingsDraft) settings.cancel();
+    state.mobileView = "chat"; open(true,false); layout();
+    if (!synced || state.pending) {
+      notice.textContent = "Wait for the active conversation to finish loading, then choose Explain this comparison again.";
+      return;
+    }
+    notice.textContent = "";
+    sendQuestion("Explain the historical ETF universe comparison and its benchmarks.", "asset_experiment", null, requestId);
+  }
+  document.addEventListener("click", experimentAction);
   $(".pda-form").onsubmit = event => { event.preventDefault(); if (!send.disabled) sendQuestion(); };
   function keydown(event) {
     if (viewer.open || document.querySelector(modal)) return;
@@ -1050,6 +1077,7 @@ export default function render({parentElement, data, setTriggerValue}) {
     observer.disconnect();
     document.removeEventListener("keydown", keydown, true);
     document.removeEventListener("study-tools-change", toolsChanged);
+    document.removeEventListener("click", experimentAction);
     portal.remove();
     if (state.dispose === dispose) state.dispose = null;
   }

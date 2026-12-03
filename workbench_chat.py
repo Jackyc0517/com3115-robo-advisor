@@ -394,6 +394,8 @@ def _send(db, owner, rid, cid, event, facts, ask, secret):
                                           "xRanges", "tab", "contextKey")}
     if event.get("followupTurnId") is not None:
         identity["followupTurnId"] = event["followupTurnId"]
+    if event.get("preset") == "asset_experiment":
+        identity["experimentRequestId"] = event.get("experimentRequestId")
     signature = _digest([cid, question, images, identity])
     with store.write(db):
         _repair_reply_format(db, owner, cid)
