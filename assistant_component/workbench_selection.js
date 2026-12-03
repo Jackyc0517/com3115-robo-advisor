@@ -125,7 +125,7 @@ function mountWorkbenchSelection({portal, model, onChange}) {
     if (!blocked()) for (const entry of catalog.values()) {
       if (tab && tab !== entry.tab) continue;
       const id = CSS.escape(entry.region);
-      const selector = '.st-key-' + id + ',[data-assistant-region="' + id + '"]';
+      const selector = '.st-key-' + CSS.escape(entry.domKey || entry.region) + ',[data-assistant-region="' + id + '"]';
       for (const host of document.querySelectorAll(selector)) {
         if (portal.contains(host) || host.closest('[inert],[hidden],[aria-hidden="true"]')
             || !host.getClientRects().length) continue;

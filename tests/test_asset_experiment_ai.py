@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+import chat_memory
 from ai_providers import InsightError
 from asset_experiment import CANDIDATES
 from asset_experiment_ai import suggest_asset_candidate
@@ -79,7 +80,9 @@ def test_saved_comparison_is_immutable_scoped_and_recallable_from_its_turn(monke
     handle_chat_event(state, send, facts, ask)
     turn = workbench_view(state)["history"][0]
     assert len(turn["modules"]) == 1
+    assert (turn["modules"][0]["tab"], turn["modules"][0]["region"]) == ("Overview", "asset_experiment")
     assert turn["modules"][0]["facts"] == expected
+    assert "most recent three-year" in facts["analysis_focus"]
     assert ask.call_args.args[0]["attached_modules"][0]["facts"] == expected
 
     state["asset_experiment"] = example_run("gold-2")
@@ -110,3 +113,19 @@ def test_an_old_image_uses_its_own_pixels_instead_of_another_experiment():
     facts = image_selection_facts([selection], 1, state, {})[0]
     assert facts["sections"] == ["ETF universe experiment"]
     assert "Earlier dashboard state" in facts["snapshot"] and "selected_sections" not in facts
+
+
+def test_followup_on_pre_overview_history_keeps_the_original_workbench_attachment(monkeypatch, tmp_path):
+    monkeypatch.setenv("COM3115_CHAT_DB", str(tmp_path / "older.sqlite3"))
+    owner, state = str(uuid4()), {}
+    handle_chat_event(state, {"action":"init","ownerId":owner,"requestId":"init"})
+    cid = state["workbench_conversation"]
+    legacy = {"tab":"Workbench","region":"asset_experiment","label":"ETF experiment · GLD","facts":example_run()}
+    with chat_memory.database() as db, chat_memory.write(db):
+        chat_memory.store_turn(db, cid, "Explain this comparison", "Saved historical explanation.", [], [], [legacy], None, [])
+    original = workbench_view(state)["history"][0]
+    ask = Mock(return_value="The past experiment used a four-fund baseline.")
+    handle_chat_event(state, {"action":"send","ownerId":owner,"conversationId":cid,"requestId":"follow",
+                             "question":"Which universe was compared?","followupTurnId":original["id"]}, {}, ask)
+    assert ask.call_args.args[0]["workbench_chat"]["followup_source"]["modules"] == [legacy]
+    assert workbench_view(state)["history"][0] == original

@@ -31,11 +31,17 @@ def test_matches_independent_runs_and_both_equal_weight_benchmarks(prices, ticke
     candidate = gold.rename(columns={"GLD": ticker})
     original = base.copy()
     settings = {**BACKTEST_SETTINGS, "initial_value": 13500, "transaction_cost_bps": 27}
-    result = run_asset_experiment(base, candidate, ticker, PROFILE, settings)
+    result, curves = run_asset_experiment(base, candidate, ticker, PROFILE, settings, include_curves=True)
     for key, history in (("baseline", base), ("expanded", base.join(candidate))):
         estimate = optimize_portfolio(history.loc[:ESTIMATION_END], PROFILE)
         backtest = run_backtest(history.loc[TEST_START:TEST_END], estimate["weights"], settings)
         side = result[key]
+        assert side["opening_value_usd"] == pytest.approx(settings["initial_value"] / (1 + 27 / 10000))
+        assert side["opening_holdings_usd"] == pytest.approx(
+            (estimate["weights"] * backtest["equity_curve"].iloc[0]).to_dict())
+        pd.testing.assert_series_equal(curves[key], backtest["equity_curve"], check_names=False)
+        pd.testing.assert_series_equal(curves[key + "_equal_weight"], backtest["benchmark_equity_curve"],
+                                       check_names=False)
         assert side["tickers"] == list(history.columns)
         assert side["weights_pct"] == pytest.approx((estimate["weights"] * 100).to_dict())
         assert all(weight <= 34.000001 for weight in side["weights_pct"].values())
@@ -57,7 +63,9 @@ def test_matches_independent_runs_and_both_equal_weight_benchmarks(prices, ticke
     assert result["model"]["risk_aversion"] == 7 and result["model"]["max_weight_pct"] == 34
     assert result["execution"] == {"currency": "USD", **settings}
     pd.testing.assert_frame_equal(base, original)
+    assert not any(column in result for column in ("equity_curve", "curves", "benchmark_equity_curve"))
     json.dumps(result, allow_nan=False)
+    assert result == run_asset_experiment(base, candidate, ticker, PROFILE, settings)
 
 
 def test_reserved_prices_do_not_affect_results_and_later_test_prices_do_not_change_weights(prices):

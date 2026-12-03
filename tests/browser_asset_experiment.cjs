@@ -1,157 +1,186 @@
-// node --test tests/browser_asset_experiment.cjs (optional PLAYWRIGHT_MODULE / BROWSER_CHANNEL)
+// node --test tests/browser_asset_experiment.cjs
+// Uses the app's Python environment; PYTHON, PLAYWRIGHT_MODULE and BROWSER_CHANNEL may override defaults.
 const {test, before, after} = require("node:test");
 const assert = require("node:assert/strict");
-const {readFileSync} = require("node:fs");
+const {spawn} = require("node:child_process");
+const {once} = require("node:events");
+const {existsSync, mkdtempSync, rmSync} = require("node:fs");
+const {createServer} = require("node:net");
+const {tmpdir} = require("node:os");
 const path = require("node:path");
+const {setTimeout: delay} = require("node:timers/promises");
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || "playwright");
-const asset = name => readFileSync(path.join(__dirname, "..", name), "utf8");
 
-const candidates = [
-  {ticker:"GLD", name:"Gold Shares", asset_class:"Gold", currency:"USD", exchange_market:"NYSE Arca"},
-  {ticker:"TIP", name:"Inflation-Protected Bonds", asset_class:"Bonds", currency:"USD", exchange_market:"NYSE Arca"},
-];
-const metrics = {total_return_pct:10, cagr_pct:4.9, annualized_volatility_pct:12, max_drawdown_pct:8, sharpe_ratio:0.5};
-function experiment(ticker, requestId) {
-  const weights = {VTI:40, VXUS:0, IEF:23, SHY:37};
-  const baseline = {tickers:Object.keys(weights), weights_pct:weights, metrics, equal_weight_metrics:metrics};
-  const expandedWeights = {...weights, [ticker]:0};
-  return {ticker, requestId, candidate:candidates.find(c => c.ticker === ticker), baseline,
-    expanded:{...baseline, tickers:Object.keys(expandedWeights), weights_pct:expandedWeights,
-      equal_weight_metrics:{...metrics, total_return_pct:12}},
-    delta:{weights_pp:Object.fromEntries(Object.keys(expandedWeights).map(s => [s,0])),
-      metrics:Object.fromEntries(Object.keys(metrics).map(s => [s,0])),
-      equal_weight_metrics:{...Object.fromEntries(Object.keys(metrics).map(s => [s,0])), total_return_pct:2}},
-    period:{estimation_start:"2020-01-02", estimation_end:"2022-12-30", test_start:"2024-01-02", test_end:"2025-12-31"},
-    model:{risk_aversion:3, max_weight_pct:40},
-    execution:{currency:"USD", initial_value:10000, transaction_cost_bps:10, rebalance:"buy_and_hold"}};
-}
+// Replace the network price source. The real app, optimizer, backtester and widgets still run.
+const entry = `
+import sys
+import numpy as np
+import pandas as pd
+import data
+from streamlit.web import cli
 
-let browser;
-before(async () => { browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL}); });
-after(async () => { await browser?.close(); });
+def prices(tickers, start, end):
+    if "VNQ" in tickers:
+        raise ValueError("VNQ history unavailable in the browser fixture")
+    dates = pd.bdate_range(start, end, inclusive="left")
+    frame = pd.DataFrame(index=dates)
+    for ticker in tickers:
+        rng = np.random.default_rng(sum(map(ord, ticker)))
+        frame[ticker] = 100 * (1 + rng.normal(.0003, .008, len(dates))).cumprod()
+    frame.attrs.update(provider="Browser fixture", retrieved_at="2026-01-02T12:00:00Z")
+    return frame
 
-async function openTool(t, available, mobile = false) {
-  const page = await browser.newPage({viewport:mobile ? {width:320,height:740} : {width:1280,height:850},
-    hasTouch:mobile, isMobile:mobile, reducedMotion:"reduce"});
-  page.setDefaultTimeout(6000);
-  t.after(() => page.close());
-  await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1">
-    <style>body{margin:0}${asset("study_component/tools.css")}${asset("assistant_component/assistant.css")}
-    ${asset("assistant_component/workbench_motion.css")}</style><body>
-    ${asset("assistant_component/assistant.html")}${asset("study_component/tools.html")}`);
-  await page.evaluate(async ({script, data}) => {
-    const portal = document.querySelector(".pda-template").content.firstElementChild.cloneNode(true);
-    Object.assign(portal.dataset, {open:"true", mobile:"tools"});
-    portal.querySelector(".pda-launch").hidden = true;
-    document.body.append(portal);
-    window.requests = [];
-    window.explanations = [];
-    const {default:render} = await import("data:text/javascript," + encodeURIComponent(script));
-    window.update = patch => render({parentElement:document.body, data:Object.assign(data,patch),
-      setTriggerValue:(type, payload) => window.requests.push({type, ...payload})});
-    document.addEventListener("explain-asset-experiment", event => window.explanations.push(event.detail));
-    window.update({});
-    document.dispatchEvent(new CustomEvent("open-study-tool",{detail:"model_estimates"}));
-  }, {script:asset("study_component/tools.js"), data:{contextKey:"historical", studyRevision:1, activeBand:"balanced",
-    assetCandidates:candidates, assetAIAvailable:available}});
-  await page.getByRole("button", {name:"Add an ETF"}).click();
-  return page;
-}
-const requests = page => page.evaluate(() => window.requests);
-async function reply(page, action, patch = {}, error = "") {
-  await page.evaluate(({action,patch,error}) =>
-    window.update({...patch, actionResult:{action:action.action, requestId:action.requestId, error}}), {action,patch,error});
-}
-
-test("manual ETF experiment works without AI on a narrow screen and expires when settings change", async t => {
-  const page = await openTool(t, false, true);
-  const compare = page.getByRole("button", {name:"Compare portfolios"});
-  const explain = page.getByRole("button", {name:"Explain this comparison"});
-  assert.ok(await compare.isDisabled());
-  await page.getByText("Ask AI to suggest one").click();
-  assert.ok(await page.getByRole("button", {name:"Suggest an ETF"}).isDisabled());
-  await page.getByLabel("ETF to add").selectOption("TIP");
-  assert.deepEqual(await requests(page), []);
-  await compare.click();
-  const [run] = await requests(page);
-  assert.deepEqual({...run,requestId:"id"}, {type:"run", action:"asset_compare", ticker:"TIP",
-    contextKey:"historical", studyRevision:1, requestId:"id"});
-  assert.ok(await compare.isDisabled());
-  await reply(page, run, {assetExperiment:experiment("TIP",run.requestId)});
-  const table = name => page.getByRole("table",{name});
-  const returnRow = table("Portfolio performance").getByRole("row",{name:/Total return/});
-  assert.deepEqual(await returnRow.getByRole("cell").allTextContents(), ["10.00%","10.00%","0.00 pp"]);
-  const benchmarkRow = table("Equal-weight benchmarks").getByRole("row",{name:/Total return/});
-  assert.deepEqual(await benchmarkRow.getByRole("cell").allTextContents(), ["10.00%","12.00%","+2.00 pp"]);
-  const weight = table("Initial portfolio weights").getByRole("row",{name:/TIP/});
-  assert.deepEqual(await weight.getByRole("cell").allTextContents(), ["0.00%","0.00%","0.00 pp"]);
-  assert.ok(await page.getByText(/assigned TIP a 0% weight/).isVisible());
-  assert.match(await page.locator(".study-impact").innerText(), /TIP weight 0\.00% · Total return 0\.00 pp · Maximum drawdown 0\.00 pp/);
-  assert.ok(await page.getByText(/25% per ETF across four ETFs and 20% per ETF across five/).isVisible());
-  assert.ok(await explain.evaluate(el => {
-    const view = el.closest(".wb-side-scroll").getBoundingClientRect();
-    const action = el.getBoundingClientRect(), summary = el.previousElementSibling.getBoundingClientRect();
-    return summary.top >= view.top && action.bottom <= view.bottom && action.top >= summary.bottom;
-  }), "the summary and its Explain action are in the first visible tool viewport");
-  assert.ok(await explain.isDisabled());
-  assert.ok(await page.locator(".wb-side-scroll").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  await page.evaluate(() => window.update({studyRevision:2, assetExperiment:null}));
-  assert.ok(await page.getByText(/settings changed/).isVisible());
-  assert.equal(await table("Portfolio performance").count(),0);
-  assert.ok(await explain.isHidden());
-  assert.equal(await page.locator(".study-apps").getAttribute("data-experiment-request-id"),null);
+data.load_prices = prices
+sys.argv = ["streamlit", "run", "app.py", "--server.address=127.0.0.1", "--server.fileWatcherType=none",
+            "--server.port=" + sys.argv[1], "--server.headless=true", "--browser.gatherUsageStats=false"]
+cli.main()
+`;
+const root = path.join(__dirname, "..");
+let browser, server, url, scratch;
+before(async () => {
+  const socket = createServer().listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const {port} = socket.address();
+  await new Promise(resolve => socket.close(resolve));
+  const localPython = path.join(root, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
+  scratch = mkdtempSync(path.join(tmpdir(), "com3115-universe-"));
+  server = spawn(process.env.PYTHON || (existsSync(localPython) ? localPython : "python"), ["-c", entry, String(port)], {
+    cwd:root, windowsHide:true, stdio:["ignore","ignore","pipe"],
+    env:{...process.env, COM3115_CHAT_DB:path.join(scratch,"chat.sqlite3"), DEEPSEEK_API_KEY:""},
+  });
+  let stderr = "";
+  server.stderr.on("data", data => { stderr = (stderr + data).slice(-2000); });
+  let spawnError;
+  server.on("error", error => { spawnError = error; });
+  url = "http://127.0.0.1:" + port;
+  const deadline = Date.now() + 30000;
+  while (true) {
+    if (spawnError) throw spawnError;
+    if (server.exitCode !== null || Date.now() > deadline) throw Error("Streamlit fixture failed to start. " + stderr);
+    if (await fetch(url + "/_stcore/health").then(r => r.ok).catch(() => false)) break;
+    await delay(150);
+  }
+  browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL});
+});
+after(async () => {
+  await browser?.close();
+  if (server?.pid && server.exitCode === null && !server.signalCode) {
+    const exited = once(server,"exit");
+    server.kill();
+    await exited;
+  }
+  if (scratch) rmSync(scratch,{recursive:true,force:true});
 });
 
-test("AI proposes before confirmation, comparison retries safely and Explain carries only the current run ID", async t => {
-  const page = await openTool(t, true);
-  const picker = page.getByLabel("ETF to add");
-  const compare = page.getByRole("button", {name:"Compare portfolios"});
-  const explain = page.getByRole("button", {name:"Explain this comparison"});
-  await page.getByText("Ask AI to suggest one").click();
-  await page.getByLabel("Research question").fill("Explore inflation exposure");
-  const suggest = page.getByRole("button",{name:"Suggest an ETF"});
-  await suggest.click();
-  let run = (await requests(page)).at(-1);
-  assert.equal(run.action,"asset_suggest");
-  assert.equal(run.objective,"Explore inflation exposure");
-  await reply(page,run,{assetSuggestion:{requestId:run.requestId,ticker:null,reason:"No candidate fits this question."}});
-  assert.ok(await page.getByText("No candidate fits this question.").isVisible());
-  await suggest.click();
-  run = (await requests(page)).at(-1);
-  await reply(page,run,{assetSuggestion:{requestId:run.requestId,ticker:"TIP",reason:"Its bond coupons adjust for inflation."}});
-  assert.ok(await page.getByText("Its bond coupons adjust for inflation.").isVisible());
-  assert.equal(await picker.inputValue(),"");
-  assert.ok(await compare.isDisabled());
-  await page.getByRole("button",{name:"Use this ETF"}).click();
-  assert.equal(await picker.inputValue(),"TIP");
-  assert.equal((await requests(page)).length,2);
-  await compare.click();
-  run = (await requests(page)).at(-1);
-  await reply(page,run,{},"Price history is incomplete.");
-  assert.ok(await page.getByText("Price history is incomplete.").isVisible());
-  assert.ok(await explain.isHidden());
-  await compare.click();
-  run = (await requests(page)).at(-1);
-  const nearZero = experiment("TIP",run.requestId);
-  nearZero.model.risk_label = "Balanced";
-  nearZero.expanded.weights_pct.TIP = nearZero.delta.weights_pp.TIP = 0.002;
-  nearZero.expanded.weights_pct.SHY -= 0.002;
-  nearZero.delta.weights_pp.SHY = -0.002;
-  nearZero.expanded.metrics = {...metrics, max_drawdown_pct:metrics.max_drawdown_pct + 1};
-  nearZero.delta.metrics.max_drawdown_pct = 1;
-  await reply(page,run,{assetExperiment:nearZero});
-  await page.evaluate(() => window.update({}));
-  assert.equal((await requests(page)).length,4);
-  assert.ok(await page.getByText(/Balanced · USD 10,000 starting capital/).isVisible());
-  assert.match(await page.locator(".study-impact").innerText(), /TIP weight <0\.01%.*Maximum drawdown \+1\.00 pp \(deeper\)/);
-  assert.equal(await page.getByText(/assigned TIP a 0% weight/).count(),0);
-  assert.equal(await page.locator(".study-apps").getAttribute("data-experiment-request-id"),run.requestId);
-  await explain.click();
-  assert.deepEqual(await page.evaluate(() => window.explanations),[{requestId:run.requestId}]);
-  await picker.selectOption("GLD");
-  assert.ok(await explain.isHidden());
-  assert.equal(await page.locator(".study-apps").getAttribute("data-experiment-request-id"),null);
-  await page.getByRole("button",{name:"Tune weights"}).click();
-  assert.ok(await page.getByLabel("Risk aversion").isVisible());
-  assert.equal(await page.locator(".study-apps").getAttribute("data-active-tool"),"model_estimates");
+async function openDashboard(t, mobile = false) {
+  const page = await browser.newPage({viewport:mobile ? {width:320,height:740} : {width:1280,height:850},
+    isMobile:mobile, hasTouch:mobile, reducedMotion:"reduce"});
+  t.after(() => page.close());
+  page.setDefaultTimeout(20000);
+  await page.goto(url);
+  await page.locator(".st-key-universe_comparison").waitFor();
+  await page.locator(".wb-new:enabled").waitFor();
+  return page;
+}
+async function choose(page, label, touch = false) {
+  const option = page.locator(".st-key-asset_universe_choice label").filter({
+    has:page.getByRole("radio",{name:new RegExp(label + "$")}),
+  });
+  if (touch) {
+    await option.evaluate(el => el.scrollIntoView({block:"center"}));
+    await option.tap();
+  } else {
+    await option.click();
+  }
+}
+const panel = (page, id) => page.locator(".st-key-" + id);
+
+test("the Overview ETF choice updates historical metrics, market focus and current weights", async t => {
+  const page = await openDashboard(t);
+  const tab = name => page.getByRole("tab", {name,exact:true}).click();
+  const holdings = panel(page,"holdings");
+  const metricValues = panel(page,"metrics").locator('[data-testid="stMetricValue"]');
+  const original = await metricValues.allTextContents();
+  await choose(page,"GLD");
+  await holdings.getByText("GLD",{exact:true}).first().waitFor();
+  assert.ok(await panel(page,"metrics").getByText("Return with GLD",{exact:true}).isVisible());
+  const table = holdings.getByRole("table");
+  assert.equal(await table.getByRole("rowheader").count(),5);
+  assert.match(await table.getByRole("row",{name:/^GLD/}).getByRole("cell").first().innerText(),/0\.0%/);
+  const plottedLines = count => page.waitForFunction(expected =>
+    document.querySelectorAll(".st-key-performance svg.marks g.mark-line").length === expected, count);
+  await plottedLines(2);
+  await panel(page,"performance").getByText("Show equal-weight benchmarks",{exact:true}).click();
+  await plottedLines(4);
+  await panel(page,"preset_aggressive").getByRole("button").click();
+  await page.locator('[data-risk-band="aggressive"]').waitFor();
+  assert.ok(await table.getByRole("columnheader",{name:"With GLD"}).isVisible());
+  await panel(page,"preset_balanced").getByRole("button").click();
+  await page.locator('[data-risk-band="balanced"]').waitFor();
+  await tab("Market data");
+  await panel(page,"market_focus").getByText("GLD",{exact:true}).waitFor();
+  await tab("Current allocation");
+  await page.getByRole("button",{name:"Calculate current weights"}).click();
+  await panel(page,"current_holdings").getByText("GLD",{exact:true}).first().waitFor();
+  await tab("Overview");
+  await choose(page,"Original four ETFs");
+  await holdings.getByText("GLD",{exact:true}).first().waitFor({state:"detached"});
+  assert.deepEqual(await metricValues.allTextContents(),original);
+  await tab("Market data");
+  await panel(page,"market_focus").getByText("VTI",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Allocation model",exact:true}).click();
+  assert.ok(await page.getByRole("button",{name:"Run scenario"}).isVisible());
+  assert.equal(await page.locator(".study-apps [data-asset-action],.study-apps [data-model-view]").count(),0);
+});
+
+test("on mobile a missing ETF has a recovery path and a different ETF can be compared", async t => {
+  const page = await openDashboard(t,true);
+  await choose(page,"VNQ",true);
+  const controls = panel(page,"universe_comparison");
+  try {
+    await controls.getByText(/VNQ history unavailable in the browser fixture/).waitFor();
+  } catch (error) {
+    throw Error(await controls.ariaSnapshot(),{cause:error});
+  }
+  assert.ok(await page.getByRole("button",{name:"Retry comparison"}).isVisible());
+  assert.equal(await panel(page,"holdings").getByText("VNQ",{exact:true}).count(),0);
+  await choose(page,"TIP",true);
+  await panel(page,"holdings").getByText("TIP",{exact:true}).first().waitFor();
+  assert.equal(await page.getByText(/VNQ history unavailable in the browser fixture/).count(),0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await panel(page,"universe_comparison").getByRole("button",{name:"Configure AI for analysis"}).last().click();
+  await page.locator(".pda-settings").waitFor();
+});
+
+test("the comparison on Overview can be selected across tabs and captured as an image", async t => {
+  const page = await openDashboard(t);
+  await choose(page,"GLD");
+  await page.locator('.st-key-universe_comparison[data-wb-module="asset_experiment"]').waitFor();
+  const host = panel(page,"universe_comparison");
+  const description = host.locator(".universe-status span").first();
+  await description.waitFor();
+  await description.scrollIntoViewIfNeeded();
+  const point = await description.boundingBox();
+  await page.mouse.move(point.x+12,point.y+point.height/2);
+  await page.mouse.down();
+  await page.locator(".st-key-universe_comparison[data-wb-selectable]").waitFor();
+  await page.mouse.up();
+  await description.click();
+  await page.locator(".st-key-universe_comparison[data-wb-staged]").waitFor();
+  await page.getByRole("tab",{name:"Market data",exact:true}).click();
+  await page.getByRole("tab",{name:"Overview",exact:true}).click();
+  await page.locator(".st-key-universe_comparison[data-wb-staged]").waitFor();
+  await page.locator(".wb-module-add").click();
+  await page.locator(".wb-context .wb-chip").filter({hasText:"ETF universe experiment"}).waitFor();
+  await page.locator(".wb-attach summary").click();
+  await page.locator(".pda-pick").click();
+  await page.locator(".pda-overlay").waitFor();
+  const textBox = await description.boundingBox();
+  const x = Math.floor(textBox.x+2), y = Math.floor(textBox.y);
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+Math.min(230,textBox.width-4),y+textBox.height,{steps:6});
+  await page.mouse.up();
+  await page.locator(".pda-preview-current").waitFor({timeout:40000});
+  assert.match(await page.locator(".pda-attachment-label").first().innerText(), /ETF universe experiment/);
 });
